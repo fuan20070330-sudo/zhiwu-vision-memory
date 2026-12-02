@@ -120,6 +120,7 @@ function buildProactiveAdvice(limit) {
   return advice.slice(0, limit || 4);
 }
 function advisorRunAction(kind, itemId) {
+  if (kind !== 'expired' && typeof Membership !== 'undefined' && Membership.require && !Membership.require('临期食谱与营养建议')) return;
   if (kind === 'recipe') return openRecipeRecommendation(itemId);
   if (kind === 'expired') return openExpiredFoodNotice(itemId);
   if (kind === 'medicine') return openMedicineCheck(itemId);
@@ -133,6 +134,13 @@ function advisorAdviceCardHTML(advice) {
   return h;
 }
 function renderProactiveAdviceCard() {
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
+    var locked = '<div class="card advisor-card advisor-locked"><h3>✨ 今日主动建议 <span class="membership-badge">会员专享</span></h3>';
+    locked += '<div class="advisor-lock-teaser"><div class="advisor-lock-icon">🔒</div><div><b>临期食谱与营养建议</b><p>会员可根据临期食品自动匹配食谱，并结合今日蛋白质摄入生成晚餐建议。</p></div></div>';
+    locked += '<button class="btn btn-primary btn-block" onclick="openPremiumPaywall(\'临期食谱与营养建议\')">⭐ 开通会员解锁</button>';
+    locked += '</div>';
+    return locked;
+  }
   var list = buildProactiveAdvice(4);
   if (!list.length) return '';
   var h = '<div class="card advisor-card"><h3>✨ 今日主动建议 <span class="advisor-badge">规则引擎 · 可解释</span></h3>';
@@ -147,6 +155,7 @@ function advisorItemById(itemId) {
   return out;
 }
 function openRecipeRecommendation(itemId) {
+  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('临期食谱与营养建议')) return;
   var item = advisorItemById(itemId);
   if (!item) { toast('没有找到该物品'); return; }
   if (daysUntil(item.expireDate) < 0) { openExpiredFoodNotice(itemId); return; }
@@ -172,6 +181,7 @@ function openExpiredFoodNotice(itemId) {
   openModal(html, true);
 }
 function openMedicineCheck(itemId) {
+  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('临期药品安全核对')) return;
   var item = advisorItemById(itemId);
   if (!item) return;
   var html = modalHead('💊 临期药品确认');

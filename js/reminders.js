@@ -20,6 +20,7 @@ function reminderStatusText() {
   return '系统通知尚未开启';
 }
 function reminderStatusHTML() {
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) return '<div class="reminder-status warn">🔒 系统通知与日历提醒为会员专享</div>';
   var p = reminderPermission();
   var cls = p === 'granted' ? 'ok' : (p === 'denied' ? 'warn' : '');
   var icon = p === 'granted' ? '🔔' : '🔕';
@@ -91,6 +92,10 @@ function showReminderNotification(title, body, tag) {
 }
 
 function sendExpiryDigest(manual) {
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
+    if (manual) openPremiumPaywall('智能到期提醒');
+    return Promise.resolve(false);
+  }
   var p = reminderPermission();
   if (p !== 'granted') {
     if (manual) toast('请先开启系统通知权限');
@@ -118,6 +123,7 @@ function sendExpiryDigest(manual) {
 }
 
 function enableExpiryNotifications() {
+  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('智能到期提醒', enableExpiryNotifications)) return;
   if (!reminderNotificationSupported()) {
     toast('当前浏览器不支持系统通知，请使用“日历提醒”');
     return;
@@ -226,6 +232,7 @@ function buildExpiryCalendar(scope, itemId) {
   return lines.join('\r\n') + '\r\n';
 }
 function downloadExpiryCalendar(scope, itemId) {
+  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('系统日历提醒', function () { downloadExpiryCalendar(scope, itemId); })) return;
   var text = buildExpiryCalendar(scope, itemId);
   if (!text) {
     toast('当前没有可加入日历的到期物品');
@@ -242,6 +249,7 @@ function downloadExpiryCalendar(scope, itemId) {
   toast('日历文件已生成，请用系统日历打开导入');
 }
 function openCalendarReminderModal() {
+  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('系统日历提醒', openCalendarReminderModal)) return;
   var allCount = calendarItems('all').length;
   var urgentCount = calendarItems('urgent').length;
   var html = modalHead('📅 加入系统日历提醒');
@@ -254,6 +262,7 @@ function openCalendarReminderModal() {
 
 function initReminderEngine() {
   registerReminderServiceWorker();
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) return;
   if (reminderTimer) clearInterval(reminderTimer);
   setTimeout(function () { sendExpiryDigest(false); }, 1800);
   reminderTimer = setInterval(function () { sendExpiryDigest(false); }, 60000);

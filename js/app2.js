@@ -141,6 +141,7 @@ function renderProfile() {
   var p = DB.profile;
   var s = DB.settings;
   var html = accountCardHTML();
+  if (typeof membershipCardHTML === 'function') html += membershipCardHTML();
   if (typeof familyCardHTML === 'function') html += familyCardHTML();
   html += '<div class="card"><h3>🧑‍⚕️ 健康档案</h3>';
   html += '<div class="form-grid">';
@@ -183,7 +184,7 @@ function renderProfile() {
   html += '<div class="about-line"><b>产品：</b>智物精管·视忆 · 家庭视觉记忆与主动服务智能体</div>';
   html += '<div class="about-line"><b>赛道：</b>软件开发方向一（AI 创新应用）</div>';
   html += '<div class="about-line"><b>形态：</b>本页为“网页版交互原型”，识别结果当前为本地模拟（演示模式）。</div>';
-  html += '<div class="about-line"><b>创新版：</b>已加入家庭空间协作、家庭视觉记忆图谱、临期食谱与营养建议、PWA 到期通知、系统日历提醒和批量删除。</div>';
+  html += '<div class="about-line"><b>创新版：</b>已加入会员权益门禁、家庭空间协作、家庭视觉记忆图谱、临期食谱与营养建议、PWA 到期通知、系统日历提醒和批量删除。</div>';
   html += '<div class="about-line"><b>真实接入：</b>把照片上传后端后，经“意图路由”调用视觉大模型 / OCR，返回结构化结果即可替换模拟数据。</div>';
   html += '<div class="disclaimer">健康建议仅供参考，不构成医疗建议。数据保存在本机浏览器 localStorage。</div>';
   html += '</div>';
@@ -630,6 +631,7 @@ function afterLogin() {
   closeModal(); render();
   if (typeof Cloud !== 'undefined' && Cloud.startRealtime) Cloud.startRealtime();
   var syncing = cloudSyncNow(true);
+  if (typeof membershipRefresh === 'function') membershipRefresh().then(function () { render(); });
   if (typeof familyAfterLogin === 'function') {
     if (syncing && syncing.then) syncing.then(function () { setTimeout(familyAfterLogin, 200); }).catch(function () { setTimeout(familyAfterLogin, 200); });
     else setTimeout(familyAfterLogin, 900);
