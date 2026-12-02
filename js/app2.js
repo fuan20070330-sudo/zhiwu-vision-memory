@@ -167,6 +167,9 @@ function renderProfile() {
   html += '<div class="card"><h3>⏰ 提醒设置</h3>';
   html += '<div class="about-line"><b>提前提醒天数：</b>' + (s.remindDays || [30, 7, 3]).join(' / ') + ' 天</div>';
   html += '<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="p_notify"' + (s.notify ? ' checked' : '') + ' onchange="updateNotify(this.checked)" /> 开启临期提醒（页面角标 + 列表高亮）</label>';
+  html += '<div class="reminder-actions"><button class="btn btn-primary btn-sm" onclick="enableExpiryNotifications()">🔔 系统通知</button><button class="btn btn-ghost btn-sm" onclick="openCalendarReminderModal()">📅 加入系统日历</button></div>';
+  html += reminderStatusHTML();
+  html += '<div class="disclaimer">系统通知由浏览器/PWA提供；如需网页关闭后仍提醒，请将日历文件导入系统日历。</div>';
   html += '</div>';
 
   html += '<div class="card"><h3>🗂 数据管理</h3>';
@@ -179,7 +182,7 @@ function renderProfile() {
   html += '<div class="about-line"><b>产品：</b>智物精管·视忆 · 家庭视觉记忆与主动服务智能体</div>';
   html += '<div class="about-line"><b>赛道：</b>软件开发方向一（AI 创新应用）</div>';
   html += '<div class="about-line"><b>形态：</b>本页为“网页版交互原型”，识别结果当前为本地模拟（演示模式）。</div>';
-  html += '<div class="about-line"><b>创新版：</b>已加入家庭视觉记忆图谱，可自然语言检索并回溯物品位置与处理事件。</div>';
+  html += '<div class="about-line"><b>创新版：</b>已加入家庭视觉记忆图谱、PWA 到期通知、系统日历提醒和批量删除。</div>';
   html += '<div class="about-line"><b>真实接入：</b>把照片上传后端后，经“意图路由”调用视觉大模型 / OCR，返回结构化结果即可替换模拟数据。</div>';
   html += '<div class="disclaimer">健康建议仅供参考，不构成医疗建议。数据保存在本机浏览器 localStorage。</div>';
   html += '</div>';

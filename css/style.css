@@ -291,3 +291,46 @@ input, select, textarea { font-family: inherit; font-size: 15px; }
   .nav-item { min-width: 45px; font-size: 10px; padding-left: 2px; padding-right: 2px; }
   .memory-insight { grid-template-columns: 1fr; }
 }
+
+/* ============ 批量管理 ============ */
+.item-action-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 2px; }
+.batch-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  margin-top: 9px; padding: 9px 10px; border: 1px solid #c7d2fe; border-radius: 12px;
+  background: linear-gradient(135deg, #eef2ff, #ecfeff);
+}
+.batch-count { font-size: 12.5px; color: #4338ca; }
+.batch-count b { font-size: 16px; }
+.batch-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.item-card { position: relative; }
+.item-card.batch-mode { padding-right: 42px; cursor: pointer; }
+.item-card.selected { outline: 2px solid var(--brand); outline-offset: -2px; background: #f8faff; }
+.batch-check {
+  position: absolute; top: 9px; right: 9px; width: 24px; height: 24px; border-radius: 8px;
+  border: 2px solid #a5b4fc; background: #fff; color: #fff; font-size: 14px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+}
+.batch-check[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); }
+
+/* ============ 到期通知与日历 ============ */
+.reminder-card { overflow: hidden; }
+.reminder-toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.reminder-summary {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px;
+  padding: 9px; background: linear-gradient(135deg, #f8faff, #eef2ff); border-radius: 12px;
+}
+.reminder-summary span { font-size: 11px; color: var(--muted); text-align: center; }
+.reminder-summary b { display: block; margin-top: 2px; font-size: 17px; color: #3730a3; }
+.reminder-summary b.warn { color: var(--red); }
+.reminder-status { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+.reminder-status.ok { color: #047857; }
+.reminder-status.warn { color: var(--red); }
+.reminder-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.calendar-choice { display: flex; justify-content: space-between; margin-bottom: 9px; }
+.calendar-choice b { font-size: 12px; opacity: .8; }
+@media (max-width: 430px) {
+  .item-action-row { grid-template-columns: 1fr 1fr; }
+  .reminder-actions { grid-template-columns: 1fr; }
+  .reminder-toolbar { width: 100%; }
+  .reminder-toolbar .btn { flex: 1; }
+}
