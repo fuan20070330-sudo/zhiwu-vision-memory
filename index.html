@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="智物精管·视忆——面向家庭场景的多模态视觉记忆与主动服务智能体（创新版基线）" />
+  <title>智物精管·视忆 · 家庭视觉记忆智能体</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%A6%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="智物精管·视忆" />
+<link rel="stylesheet" href="css/style.css?v=20261202a" />
+</head>
+<body>
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-logo">🧠</span>
+        <div class="brand-text">
+          <h1>智物精管·视忆</h1>
+          <p>看得见 · 记得住 · 想得到</p>
+        </div>
+      </div>
+      <span class="demo-chip" id="modeChip" title="当前为本地演示数据，未调用真实视觉 API">演示模式</span>
+    </div>
+  </header>
+
+  <!-- 主视图容器 -->
+  <main id="view" class="view"></main>
+
+  <!-- 底部导航 -->
+  <nav class="mainnav" id="mainnav">
+    <button class="nav-item" data-view="home" onclick="go('home')"><span>🏠</span>首页</button>
+    <button class="nav-item" data-view="items" onclick="go('items')"><span>📦</span>物品库</button>
+    <button class="nav-item" data-view="expiry" onclick="go('expiry')"><span>⏰</span>保质期</button>
+    <button class="nav-item" data-view="diet" onclick="go('diet')"><span>🍱</span>饮食</button>
+    <button class="nav-item" data-view="profile" onclick="go('profile')"><span>👤</span>我的</button>
+  </nav>
+
+  <!-- 模态层 -->
+  <div id="modal-root"></div>
+
+  <!-- 隐藏文件选择（拍照/相册） -->
+  <input type="file" id="fileInput" accept="image/*" hidden />
+
+  <script src="config.js?v=20261202a"></script>
+  <script src="js/mock.js?v=20261202a"></script>
+  <script src="js/app.js?v=20261202a"></script>
+  <script src="js/camera.js?v=20261202a"></script>
+  <script src="js/app2.js?v=20261202a"></script>
+  <script src="js/cloud.js?v=20261202a"></script>
+  <script src="js/ai.js?v=20261202a"></script>
+</body>
+</html>
+
+
+

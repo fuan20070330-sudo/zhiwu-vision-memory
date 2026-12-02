@@ -1,0 +1,14 @@
+{
+  "name": "智物精管·视忆 —— 家庭视觉记忆与主动服务智能体",
+  "short_name": "智物视忆",
+  "description": "用多模态视觉建立家庭物品记忆，连接物品、位置、时间与饮食健康。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6fb",
+  "theme_color": "#4f46e5",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
