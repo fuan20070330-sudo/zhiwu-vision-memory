@@ -109,7 +109,7 @@ function familyCardHTML() {
   }
   if (!familyLoggedIn()) {
     h += '<div class="family-empty"><div class="ic">👨‍👩‍👧‍👦</div><div><b>和家人共同管理生活</b><p>登录后创建家庭空间，或使用邀请码加入家人的空间。</p></div></div>';
-    h += '<button class="btn btn-primary btn-block" onclick="openAuthModal()">🔐 登录后使用</button>';
+    h += '<div class="family-actions"><button class="btn btn-primary" onclick="openAuthModal()">🔐 登录后使用</button><button class="btn btn-ghost" onclick="openJoinFamilyModal()">🔑 输入邀请码</button></div>';
     if (familyPendingInviteCode()) h += '<div class="family-pending">检测到家庭邀请码：' + esc(familyPendingInviteCode()) + '，登录后可加入。</div>';
     h += '</div>';
     return h;
@@ -118,6 +118,7 @@ function familyCardHTML() {
     h += '<div class="family-empty family-locked"><div class="ic">🔒</div><div><b>家庭空间 · 会员专享</b><p>开通会员后可创建或加入家庭空间，邀请家人共同管理物品与生活记录。</p></div></div>';
     if (familyPendingInviteCode()) h += '<div class="family-pending">检测到家庭邀请码：' + esc(familyPendingInviteCode()) + '</div>';
     h += '<button class="btn btn-primary btn-block" onclick="openPremiumPaywall(\'家庭共享空间\', function(){openJoinFamilyModal()})">⭐ 开通会员解锁</button>';
+    h += '<button class="btn btn-ghost btn-block" onclick="openJoinFamilyModal()">🔑 已有邀请码</button>';
     h += '</div>';
     return h;
   }
@@ -171,19 +172,29 @@ function familyCreateSubmit() {
   });
 }
 function openJoinFamilyModal(code) {
-  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('家庭共享空间', function () { openJoinFamilyModal(code); })) return;
-  if (!familyLoggedIn()) { openAuthModal(); return; }
   var preset = code || familyPendingInviteCode() || '';
+  var logged = familyLoggedIn();
+  var premium = !(typeof Membership !== 'undefined' && Membership.isPremium) || Membership.isPremium();
   var html = modalHead('🔑 加入家庭空间');
   html += '<div class="field"><label>家庭邀请码</label><input id="family_join_code" maxlength="12" value="' + esc(preset) + '" placeholder="例如：A1B2C3D4" style="text-transform:uppercase" /></div>';
   html += '<div class="muted">加入后将切换到家庭共享数据，你原来的个人空间数据仍会保留。</div>';
-  html += '<button class="btn btn-primary btn-block" onclick="familyJoinSubmit()">加入家庭空间</button>';
+  if (!logged) html += '<div class="family-pending">请先登录，再继续加入家庭空间。</div>';
+  else if (!premium) html += '<div class="family-pending">家庭空间为会员专享，提交后将引导激活会员。</div>';
+  var buttonText = !logged ? '登录并加入' : (!premium ? '开通会员并加入' : '加入家庭空间');
+  html += '<button class="btn btn-primary btn-block" onclick="familyJoinSubmit()">' + buttonText + '</button>';
   openModal(html, true);
+  var input = document.getElementById('family_join_code');
+  if (input) { input.focus(); input.select(); }
 }
 function familyJoinSubmit() {
-  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) { openPremiumPaywall('家庭共享空间'); return; }
   var code = (document.getElementById('family_join_code').value || '').trim().toUpperCase();
   if (!code) { toast('请输入邀请码'); return; }
+  familyRememberInviteCode(code);
+  if (!familyLoggedIn()) { openAuthModal(); return; }
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
+    openPremiumPaywall('家庭共享空间', function () { openJoinFamilyModal(code); });
+    return;
+  }
   if (!window.confirm('加入家庭空间后将切换到共享物品库。你的个人空间数据会保留，确定继续？')) return;
   try { localStorage.setItem(FAMILY_BACKUP_KEY, JSON.stringify(DB)); } catch (e) { /* ignore */ }
   familyWithSession(function (sess) {
