@@ -539,7 +539,6 @@ a { color: var(--brand-2); }
 .family-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .family-pending { margin-top: 12px; padding: 12px; border: 1px solid #e5c9bd; border-radius: 8px; background: #fbf1ee; color: var(--danger); font-size: 11px; }
 .family-pending button { color: var(--danger); font-weight: 500; text-decoration: underline; }
-.family-help-link { margin-top: 12px; color: var(--brand-2); font-size: 11px; font-weight: 500; }
 .family-active-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .family-avatar { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: var(--raised); color: var(--secondary); font-size: 18px; box-shadow: none; }
 .family-name { color: var(--ink); font-size: 15px; font-weight: 500; }
@@ -547,7 +546,6 @@ a { color: var(--brand-2); }
 .family-code-box span { display: block; color: var(--muted); font-size: 10px; }
 .family-code-box b { color: var(--ink); font-size: 15px; font-weight: 500; letter-spacing: .04em; }
 .family-sync-note { margin-top: 12px; color: var(--muted); font-size: 10px; }
-.family-setup-path { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fbf8f3; color: var(--muted); font-size: 10px; word-break: break-all; }
 .family-member-list { display: flex; flex-direction: column; gap: 8px; }
 .family-member-row { display: flex; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
 .family-member-avatar { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 8px; background: var(--raised); color: var(--secondary); }

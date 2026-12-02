@@ -24,16 +24,10 @@ function familyRememberInviteCode(code) {
   try { if (code) localStorage.setItem(FAMILY_PENDING_KEY, code); else localStorage.removeItem(FAMILY_PENDING_KEY); } catch (e) { /* ignore */ }
 }
 function familySchemaHelpText() {
-  return '家庭空间数据库尚未初始化。请在 Supabase SQL Editor 执行项目中的 supabase/migrations/202612020001_family_spaces.sql，然后刷新页面。';
+  return '家庭空间服务暂不可用，请稍后重试';
 }
 function familyHandleError(e) {
-  var msg = familyFriendlyError(e);
-  if (msg === familySchemaHelpText()) {
-    toast('需要先初始化家庭空间数据库');
-    openFamilySetupHelp();
-  } else {
-    toast(msg);
-  }
+  toast(familyFriendlyError(e));
 }
 function familyFriendlyError(e) {
   var msg = String((e && e.message) || e || '未知错误');
@@ -110,7 +104,7 @@ function familySetState(row, sess) {
 function familyCardHTML() {
   var h = '<div class="card family-card"><h3>🏠 家庭空间 <span class="family-badge">共享协作</span></h3>';
   if (!familyConfigured()) {
-    h += '<div class="muted">家庭空间需要先配置 Supabase。</div></div>';
+    h += '<div class="muted">家庭空间暂不可用。</div></div>';
     return h;
   }
   if (!familyLoggedIn()) {
@@ -132,7 +126,7 @@ function familyCardHTML() {
     h += '<div class="family-empty"><div class="ic">👨‍👩‍👧‍👦</div><div><b>尚未加入家庭空间</b><p>创建空间后邀请家人，或输入邀请码加入已有空间。</p></div></div>';
     h += '<div class="family-actions"><button class="btn btn-primary" onclick="openCreateFamilyModal()">＋ 创建家庭空间</button><button class="btn btn-ghost" onclick="openJoinFamilyModal()">🔑 输入邀请码</button></div>';
     if (familyPendingInviteCode()) h += '<div class="family-pending">待加入邀请码：' + esc(familyPendingInviteCode()) + ' <button onclick="openJoinFamilyModal(\'' + esc(familyPendingInviteCode()) + '\')">立即加入</button></div>';
-    h += '<button class="family-help-link" onclick="openFamilySetupHelp()">📘 家庭空间数据库部署说明</button>';
+
     h += '</div>';
     return h;
   }
@@ -143,15 +137,7 @@ function familyCardHTML() {
   h += '</div>';
   return h;
 }
-function openFamilySetupHelp() {
-  var setup = (location.origin + location.pathname).replace(/\/$/, '') + '/supabase/migrations/202612020001_family_spaces.sql';
-  var html = modalHead('📘 家庭空间部署说明');
-  html += '<div class="muted" style="line-height:1.7">家庭空间需要一次性创建 Supabase 数据表和 RLS 权限策略。执行后即可支持不同账号、不同设备加入同一家庭空间。</div>';
-  html += '<div class="recipe-section"><b>步骤</b><ol><li>打开 Supabase 项目的 SQL Editor。</li><li>执行项目中的家庭空间迁移 SQL。</li><li>刷新本页面，创建或加入家庭空间。</li></ol></div>';
-  html += '<div class="family-setup-path">' + esc(setup) + '</div>';
-  html += '<button class="btn btn-primary btn-block" onclick="familyCopyText(\'' + esc(setup) + '\')">复制迁移文件地址</button>';
-  openModal(html, true);
-}
+
 function openCreateFamilyModal() {
   if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('家庭共享空间', openCreateFamilyModal)) return;
   if (!familyLoggedIn()) { openAuthModal(); return; }
