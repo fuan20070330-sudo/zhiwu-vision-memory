@@ -324,6 +324,8 @@ var itemCat = '全部';
 var itemComposing = false;
 var itemSelectMode = false;
 var itemSelected = {};
+var expirySelectMode = false;
+var expirySelected = {};
 
 function catSelect(sel, cur) {
   var s = '<option value="">请选择</option>';
@@ -464,6 +466,71 @@ function deleteSelectedItems() {
   toast('已批量删除 ' + removed.length + ' 件物品');
 }
 
+function expirySelectedItems() {
+  return expiringItems().filter(function (i) { return !!expirySelected[i.id]; });
+}
+function expiryBatchToolbarHTML() {
+  if (!expirySelectMode) return '';
+  var count = expirySelectedItems().length;
+  var all = expiringItems();
+  var allSelected = all.length > 0 && all.every(function (i) { return !!expirySelected[i.id]; });
+  var html = '<div class="batch-toolbar expiry-batch-toolbar">';
+  html += '<div class="batch-count">已选 <b>' + count + '</b> 件</div>';
+  html += '<div class="batch-actions">';
+  html += '<button class="btn btn-sm btn-ghost" onclick="toggleSelectAllExpiry()">' + (allSelected ? '取消全选' : '全选全部') + '</button>';
+  html += '<button class="btn btn-sm btn-primary" onclick="applyExpiryBatch(\'complete\')"' + (count ? '' : ' disabled') + '>✅ 完成</button>';
+  html += '<button class="btn btn-sm btn-danger" onclick="applyExpiryBatch(\'discard\')"' + (count ? '' : ' disabled') + '>🗑 丢弃</button>';
+  html += '<button class="btn btn-sm btn-danger" onclick="applyExpiryBatch(\'delete\')"' + (count ? '' : ' disabled') + '>删除</button>';
+  html += '</div></div>';
+  return html;
+}
+function toggleExpiryBatchMode() {
+  expirySelectMode = !expirySelectMode;
+  expirySelected = {};
+  renderExpiry();
+}
+function toggleExpirySelect(id) {
+  if (!expirySelectMode) return;
+  if (expirySelected[id]) delete expirySelected[id];
+  else expirySelected[id] = true;
+  renderExpiry();
+}
+function toggleSelectAllExpiry() {
+  var all = expiringItems();
+  var allSelected = all.length > 0 && all.every(function (i) { return !!expirySelected[i.id]; });
+  all.forEach(function (i) {
+    if (allSelected) delete expirySelected[i.id];
+    else expirySelected[i.id] = true;
+  });
+  renderExpiry();
+}
+function applyExpiryBatch(act) {
+  var items = expirySelectedItems();
+  if (!items.length) { toast('请先选择物品'); return; }
+  var actionText = act === 'delete' ? '永久删除' : (act === 'discard' ? '标记为已丢弃' : '标记为已食用/已用完');
+  if (!window.confirm('确定将选中的 ' + items.length + ' 件物品' + actionText + '？')) return;
+  var ids = items.map(function (i) { return i.id; });
+  if (act === 'delete') {
+    items.forEach(function (item) { recordMemoryEvent(item, 'deleted', '通过保质期批量管理删除'); });
+    DB.items = DB.items.filter(function (item) { return ids.indexOf(item.id) < 0; });
+  } else {
+    items.forEach(function (item) {
+      item.status = 'done';
+      if (act === 'complete') {
+        item.doneNote = item.kind === 'medicine' ? '已用完' : '已食用';
+        recordMemoryEvent(item, item.kind === 'medicine' ? 'used' : 'consumed', '通过保质期批量管理完成');
+      } else {
+        item.doneNote = '已丢弃';
+        recordMemoryEvent(item, 'discarded', '通过保质期批量管理丢弃');
+      }
+    });
+  }
+  expirySelected = {};
+  expirySelectMode = false;
+  saveDB();
+  renderExpiry();
+  toast('已处理 ' + items.length + ' 件物品');
+}
 function itemCardHTML(i) {
   var d = i.expireDate ? daysUntil(i.expireDate) : null;
   var selected = !!itemSelected[i.id];
@@ -508,7 +575,9 @@ function renderExpiry() {
   html += '<button class="btn btn-primary btn-sm" onclick="openCapture(\'expiry\')">📷 扫描包装</button>';
   html += '<button class="btn btn-ghost btn-sm" onclick="enableExpiryNotifications()">🔔 系统通知</button>';
   html += '<button class="btn btn-ghost btn-sm" onclick="openCalendarReminderModal()">📅 日历提醒</button>';
+  html += '<button class="btn ' + (expirySelectMode ? 'btn-danger' : 'btn-ghost') + ' btn-sm" onclick="toggleExpiryBatchMode()">' + (expirySelectMode ? '× 退出批量' : '☑️ 批量管理') + '</button>';
   html += '</div></div>';
+  html += '<div id="expiryBatchBar">' + expiryBatchToolbarHTML() + '</div>';
   html += '<div class="reminder-summary"><span>已过期 <b class="warn">' + g.expired.length + '</b></span><span>7 天内到期 <b>' + g.soon7.length + '</b></span><span>共 ' + (urgentCount + g.soon30.length + g.normal.length) + ' 件</span></div>';
   html += reminderStatusHTML();
   html += '</div>';
@@ -530,21 +599,28 @@ function renderExpiry() {
       arr.forEach(function (i) {
         var d = daysUntil(i.expireDate);
         var isFood = i.kind !== 'medicine';
-        html += '<div class="card" style="padding:12px;margin-bottom:8px">';
+        var selected = !!expirySelected[i.id];
+        html += '<div class="card expiry-card' + (expirySelectMode ? ' batch-mode' : '') + (selected ? ' selected' : '') + '"' + (expirySelectMode ? ' onclick="toggleExpirySelect(\'' + i.id + '\')"' : '') + '>';
+        if (expirySelectMode) {
+          html += '<button class="batch-check" aria-label="选择 ' + esc(i.name) + '" aria-pressed="' + (selected ? 'true' : 'false') + '" onclick="event.stopPropagation();toggleExpirySelect(\'' + i.id + '\')">' + (selected ? '✓' : '') + '</button>';
+        }
         html += '<div class="expiry-row">';
         html += '<div class="pic">' + fallbackIcon(i) + '</div>';
         html += '<div class="meta"><div class="name">' + esc(i.name) + (i.count > 1 ? ' <span class="muted">×' + i.count + '</span>' : '') + '</div>';
         html += '<div class="sub">📍 ' + esc(i.location || '') + (i.storage ? ' · ' + esc(i.storage) : '') + '</div></div>';
         html += '<div class="right">' + daysChip(d) + '<div class="muted" style="margin-top:2px">' + esc(i.expireDate) + '</div></div>';
         html += '</div>';
-        html += '<div class="actions">';
-        html += '<button class="btn btn-sm btn-primary" onclick="expireAction(\'' + i.id + '\',\'' + (isFood ? 'eat' : 'use') + '\')">' + (isFood ? '✅ 已食用' : '✅ 已用完') + '</button>';
-        html += '<button class="btn btn-sm btn-danger" onclick="expireAction(\'' + i.id + '\',\'discard\')">🗑 已丢弃</button>';
-        html += '<button class="btn btn-sm btn-ghost" onclick="openItemDetail(\'' + i.id + '\')">✎ 编辑</button>';
-        html += '<button class="btn btn-sm btn-ghost" onclick="downloadExpiryCalendar(\'all\',\'' + i.id + '\')">📅 日历</button>';
-        if (isFood) html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'recipe\',\'' + i.id + '\')">🍳 食谱</button>';
-        else html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'medicine\',\'' + i.id + '\')">💊 核对</button>';
-        html += '</div></div>';
+        if (!expirySelectMode) {
+          html += '<div class="actions">';
+          html += '<button class="btn btn-sm btn-primary" onclick="expireAction(\'' + i.id + '\',\'' + (isFood ? 'eat' : 'use') + '\')">' + (isFood ? '✅ 已食用' : '✅ 已用完') + '</button>';
+          html += '<button class="btn btn-sm btn-danger" onclick="expireAction(\'' + i.id + '\',\'discard\')">🗑 已丢弃</button>';
+          html += '<button class="btn btn-sm btn-ghost" onclick="openItemDetail(\'' + i.id + '\')">✎ 编辑</button>';
+          html += '<button class="btn btn-sm btn-ghost" onclick="downloadExpiryCalendar(\'all\',\'' + i.id + '\')">📅 日历</button>';
+          if (isFood) html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'recipe\',\'' + i.id + '\')">🍳 食谱</button>';
+          else html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'medicine\',\'' + i.id + '\')">💊 核对</button>';
+          html += '</div>';
+        }
+        html += '</div>';
       });
     });
   }
