@@ -245,6 +245,8 @@ function renderHome() {
   html += '<div class="stat"><div class="num">' + st.kcal + '</div><div class="lbl">今日摄入 kcal</div></div>';
   html += '</div>';
 
+  if (typeof renderProactiveAdviceCard === 'function') html += renderProactiveAdviceCard();
+
   html += '<div class="memory-callout" onclick="go(\'memory\')">';
   html += '  <div class="memory-callout-icon">🧠</div>';
   html += '  <div class="memory-callout-body"><div class="eyebrow">家庭视觉记忆</div><div class="title">用一句话，找回生活里的每件东西</div><div class="sub">试试问：“书房的充电线在哪？”</div></div>';
@@ -515,6 +517,8 @@ function renderExpiry() {
         html += '<button class="btn btn-sm btn-danger" onclick="expireAction(\'' + i.id + '\',\'discard\')">🗑 已丢弃</button>';
         html += '<button class="btn btn-sm btn-ghost" onclick="openItemDetail(\'' + i.id + '\')">✎ 编辑</button>';
         html += '<button class="btn btn-sm btn-ghost" onclick="downloadExpiryCalendar(\'all\',\'' + i.id + '\')">📅 日历</button>';
+        if (isFood) html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'recipe\',\'' + i.id + '\')">🍳 食谱</button>';
+        else html += '<button class="btn btn-sm btn-ghost" onclick="advisorRunAction(\'medicine\',\'' + i.id + '\')">💊 核对</button>';
         html += '</div></div>';
       });
     });

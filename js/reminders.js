@@ -62,6 +62,10 @@ function expiryDigest(items) {
   });
   var body = names.join('、');
   if (items.length > names.length) body += ' 等 ' + items.length + ' 件';
+  if (typeof buildProactiveAdvice === 'function') {
+    var tips = buildProactiveAdvice(3).map(function (advice) { return advice.title; }).slice(0, 2);
+    if (tips.length) body = tips.join('；');
+  }
   return { title: title, body: body || '打开智物精管·视忆查看详情' };
 }
 

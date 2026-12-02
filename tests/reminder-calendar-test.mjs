@@ -25,11 +25,14 @@ const context = vm.createContext({
   daysUntil,
   fmt: d => d < 0 ? '已过期 ' + Math.abs(d) + ' 天' : '剩 ' + d + ' 天',
   esc: value => String(value == null ? '' : value),
-  toast: () => {}
+  toast: () => {},
+  buildProactiveAdvice: () => [{ title: '纯牛奶还有 2 天到期，建议今晚做酸奶水果捞' }]
 });
 vm.runInContext(source, context);
 
 assert.equal(JSON.stringify(Array.from(context.expiryReminderItems(), i => i.id)), JSON.stringify(['b', 'a']));
+const digest = context.expiryDigest(items);
+assert.ok(digest.body.includes('建议今晚做酸奶水果捞'));
 const ics = context.buildExpiryCalendar('all');
 assert.ok(ics.includes('BEGIN:VCALENDAR'));
 assert.ok(ics.includes('TZID:Asia/Shanghai'));
