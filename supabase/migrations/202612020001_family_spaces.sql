@@ -134,6 +134,8 @@ begin
 end;
 $$;
 
+drop function if exists public.join_family_space(text);
+
 create or replace function public.join_family_space(p_code text)
 returns jsonb
 language plpgsql

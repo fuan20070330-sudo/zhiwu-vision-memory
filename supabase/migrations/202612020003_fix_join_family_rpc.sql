@@ -1,6 +1,8 @@
 -- 修复家庭邀请码 RPC 的 invite_code 列名歧义
 begin;
 
+drop function if exists public.join_family_space(text);
+
 create or replace function public.join_family_space(p_code text)
 returns jsonb
 language plpgsql
