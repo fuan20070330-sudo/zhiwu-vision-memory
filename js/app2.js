@@ -141,6 +141,7 @@ function renderProfile() {
   var p = DB.profile;
   var s = DB.settings;
   var html = accountCardHTML();
+  if (typeof familyCardHTML === 'function') html += familyCardHTML();
   html += '<div class="card"><h3>🧑‍⚕️ 健康档案</h3>';
   html += '<div class="form-grid">';
   html += '<div class="field"><label>性别</label><select id="p_gender" onchange="saveProfile()">';
@@ -625,12 +626,20 @@ function authSubmit() {
     }).catch(function (e) { done(); toast(friendlyErr('登录失败：', e)); });
   }
 }
-function afterLogin() { closeModal(); render(); if (typeof Cloud !== 'undefined' && Cloud.startRealtime) Cloud.startRealtime(); cloudSyncNow(true); }
+function afterLogin() {
+  closeModal(); render();
+  if (typeof Cloud !== 'undefined' && Cloud.startRealtime) Cloud.startRealtime();
+  var syncing = cloudSyncNow(true);
+  if (typeof familyAfterLogin === 'function') {
+    if (syncing && syncing.then) syncing.then(function () { setTimeout(familyAfterLogin, 200); }).catch(function () { setTimeout(familyAfterLogin, 200); });
+    else setTimeout(familyAfterLogin, 900);
+  }
+}
 function cloudSyncNow(showToast) {
-  if (typeof Cloud === 'undefined' || !Cloud.isReady()) { toast('云端未配置'); return; }
-  if (!Cloud.isLoggedIn()) { toast('请先登录'); return; }
+  if (typeof Cloud === 'undefined' || !Cloud.isReady()) { toast('云端未配置'); return Promise.resolve({ ok: false, reason: 'noconfig' }); }
+  if (!Cloud.isLoggedIn()) { toast('请先登录'); return Promise.resolve({ ok: false, reason: 'noauth' }); }
   if (showToast) toast('同步中…');
-  Cloud.syncNow(true).then(function (res) {
+  return Cloud.syncNow(true).then(function (res) {
     if (!res.ok) {
       if (res.reason === 'noauth') toast('登录已失效，请重新登录');
       else if (res.reason === 'noconfig') toast('云端未配置');

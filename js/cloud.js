@@ -2,13 +2,15 @@
    智物精管 · 云端账号与同步引擎（Supabase REST）
    依赖：web/config.js（SUPABASE_URL / SUPABASE_ANON_KEY）
          js/app.js 暴露的 DB / ensureMeta / markSynced / applyRemoteSnapshot
-   说明：数据以“整份快照”存取（表 user_data），登录后自动同步；
+   说明：个人数据存 user_data，家庭空间共享数据存 family_data；
+         登录后自动同步，家庭成员通过 RLS 与 Realtime 协作；
          本地离线照常用，联网保存时自动上传。
    ========================================================= */
 window.Cloud = (function () {
   'use strict';
   var CFG = (window.APP_CONFIG) || {};
   var AUTH_KEY = 'zhiwu_auth_v1';
+  var FAMILY_KEY = 'zhiwu_family_v1';
   var DEBOUNCE_MS = 1500;
   var timer = null;
 
@@ -74,6 +76,27 @@ window.Cloud = (function () {
   }
   function writeAuth(a) {
     try { if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); } catch (e) { /* ignore */ }
+  }
+  function readFamily() {
+    try {
+      var raw = localStorage.getItem(FAMILY_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function writeFamily(f) {
+    try { if (f) localStorage.setItem(FAMILY_KEY, JSON.stringify(f)); else localStorage.removeItem(FAMILY_KEY); } catch (e) { /* ignore */ }
+  }
+  function activeFamily() {
+    var f = readFamily(), a = readAuth();
+    if (!f || !f.id || !a || (f.userId && a.uid && f.userId !== a.uid)) return null;
+    return f;
+  }
+  function setFamily(f) {
+    writeFamily(f || null);
+    stopRealtime();
+    if (f && isLoggedIn()) startRealtime();
+    return f || null;
   }
   function isLoggedIn() {
     var a = readAuth();
@@ -194,7 +217,7 @@ window.Cloud = (function () {
       return (sess && !sess.offline && sess.token) ? sess.token : '';
     }).catch(function () { return ''; });
   }  function getAccessToken() { var a = readAuth(); return a ? (a.access_token || '') : ''; }
-  function signOut() { stopRealtime(); writeAuth(null); return Promise.resolve(); }
+  function signOut() { stopRealtime(); writeAuth(null); writeFamily(null); return Promise.resolve(); }
 
   /* ---------- 云数据（表 user_data，RLS 只允许本人读写） ---------- */
   function pull(token, uid) {
@@ -218,43 +241,72 @@ window.Cloud = (function () {
     });
   }
 
+  /* ---------- 家庭共享数据（表 family_data，RLS 仅允许家庭成员访问） ---------- */
+  function pullFamily(token, familyId) {
+    var q = 'family_id=eq.' + encodeURIComponent(familyId);
+    return http(base() + '/rest/v1/family_data?select=payload,updated_at&' + q, {
+      headers: authHdrs(token)
+    }).then(function (rows) {
+      if (!rows || !rows.length) return null;
+      return { payload: rows[0].payload, updatedAt: rows[0].updated_at };
+    });
+  }
+  function pushFamily(token, familyId, snapshot, uid) {
+    var h = authHdrs(token);
+    h['Prefer'] = 'resolution=merge-duplicates,return=representation';
+    return http(base() + '/rest/v1/family_data?on_conflict=family_id', {
+      method: 'POST', headers: h,
+      body: JSON.stringify({ family_id: familyId, payload: snapshot, updated_at: new Date().toISOString(), updated_by: uid })
+    }).then(function (rows) {
+      if (rows && rows[0]) return rows[0].updated_at;
+      return new Date().toISOString();
+    });
+  }
+  function usableSnapshot(snapshot) {
+    return !!(snapshot && snapshot.items && snapshot.dietLog);
+  }
+
   function ts(x) { var t = Date.parse(x); return isNaN(t) ? 0 : t; }
 
   /* ---------- 同步主流程 ----------
      afterLogin=true：若本地是“未改动的初始演示数据”，直接采用云端，避免误覆盖 */
-  function syncNow(afterLogin) {
+  function syncNow(afterLogin, forceDownload) {
     if (!isReady()) return Promise.resolve({ ok: false, reason: 'noconfig' });
     return ensureSession().then(function (sess) {
       if (!sess) return { ok: false, reason: 'noauth' };
       if (sess.offline) return { ok: false, reason: 'offline' };
       var uid = sess.user.id;
+      var fam = activeFamily();
+      var scope = fam ? 'family' : 'personal';
       ensureMeta();
       var localDirty = !!DB.meta.dirty;
       var localTime = ts(DB.meta.updatedAt);
-      return pull(sess.token, uid).then(function (row) {
-        if (!row) {
-          /* 云端还没有数据 → 上传本地（首次使用/第一台设备） */
-          return push(sess.token, uid, DB).then(function (serverTime) {
+      var puller = fam ? function () { return pullFamily(sess.token, fam.id); } : function () { return pull(sess.token, uid); };
+      var pusher = fam ? function () { return pushFamily(sess.token, fam.id, DB, uid); } : function () { return push(sess.token, uid, DB); };
+      return puller().then(function (row) {
+        if (!row || !usableSnapshot(row.payload)) {
+          /* 云端还没有有效数据 → 上传本地 */
+          return pusher().then(function (serverTime) {
             markSynced(serverTime);
-            return { ok: true, action: 'uploaded', uid: uid };
+            return { ok: true, action: 'uploaded', uid: uid, scope: scope };
           });
         }
         var cloudTime = ts(row.updatedAt);
-        if (afterLogin && !localDirty) {
+        if (forceDownload || (afterLogin && !localDirty)) {
           applyRemoteSnapshot(row.payload);
-          return { ok: true, action: 'downloaded', uid: uid };
+          return { ok: true, action: 'downloaded', uid: uid, scope: scope };
         }
         if (localTime > cloudTime) {
-          return push(sess.token, uid, DB).then(function (serverTime) {
+          return pusher().then(function (serverTime) {
             markSynced(serverTime);
-            return { ok: true, action: 'uploaded', uid: uid };
+            return { ok: true, action: 'uploaded', uid: uid, scope: scope };
           });
         }
         if (cloudTime > localTime) {
           applyRemoteSnapshot(row.payload);
-          return { ok: true, action: 'downloaded', uid: uid };
+          return { ok: true, action: 'downloaded', uid: uid, scope: scope };
         }
-        return { ok: true, action: 'insync', uid: uid };
+        return { ok: true, action: 'insync', uid: uid, scope: scope };
       });
     });
   }
@@ -272,7 +324,7 @@ window.Cloud = (function () {
      实时同步：Supabase Realtime（WebSocket）+ 轮询兜底
      ======================================================= */
   var ws = null, wsRef = 0, wsState = 'idle';   /* idle | connecting | connected | fallback */
-  var wsUid = null, wsToken = null;
+  var wsUid = null, wsToken = null, wsFamilyId = null;
   var hbTimer = null, reconnectTimer = null, pollTimer = null;
 
   function status() { return wsState; }
@@ -291,18 +343,21 @@ window.Cloud = (function () {
     ensureSession().then(function (sess) {
       if (!sess) { wsState = 'idle'; return; }
       if (sess.offline) { startFallback('云端暂不可达'); return; }
-      wsUid = sess.user.id; wsToken = sess.token;
+      var fam = activeFamily();
+      wsUid = sess.user.id; wsToken = sess.token; wsFamilyId = fam ? fam.id : null;
       try { ws = new WebSocket(realtimeUrl()); } catch (e) { startFallback(e.message); return; }
       ws.onopen = function () {
         wsRef++;
+        var table = wsFamilyId ? 'family_data' : 'user_data';
+        var filter = wsFamilyId ? ('family_id=eq.' + wsFamilyId) : ('user_id=eq.' + wsUid);
         wsSend({
-          topic: 'realtime:public:user_data',
+          topic: 'realtime:public:' + table,
           event: 'phx_join',
           payload: {
             config: {
               broadcast: { ack: false, self: false },
-              presence: { key: wsUid },
-              postgres_changes: [{ event: '*', schema: 'public', table: 'user_data', filter: 'user_id=eq.' + wsUid }]
+              presence: { key: wsFamilyId || wsUid },
+              postgres_changes: [{ event: '*', schema: 'public', table: table, filter: filter }]
             },
             access_token: wsToken
           },
@@ -344,7 +399,7 @@ window.Cloud = (function () {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     stopPolling();
     if (ws) { try { ws.close(); } catch (e) { } ws = null; }
-    wsState = 'idle'; wsUid = null; wsToken = null;
+    wsState = 'idle'; wsUid = null; wsToken = null; wsFamilyId = null;
   }
 
   /* 轮询兜底：WebSocket 不可用时每 30 秒拉取一次 */
@@ -362,8 +417,13 @@ window.Cloud = (function () {
   /* 收到别的设备写入 → 实时应用到本机 */
   function handleChange(payload) {
     var rec = payload && payload.data && payload.data.record;
-    if (!rec || !rec.user_id || rec.user_id !== wsUid) return;
-    if (!rec.payload) return;
+    if (!rec || !rec.payload) return;
+    var fam = activeFamily();
+    if (fam) {
+      if (!rec.family_id || rec.family_id !== fam.id) return;
+    } else if (!rec.user_id || rec.user_id !== wsUid) {
+      return;
+    }
     ensureMeta();
     var incoming = ts(rec.updated_at);
     var local = ts(DB.meta.updatedAt);
@@ -386,6 +446,8 @@ window.Cloud = (function () {
     signUp: signUp,
     signIn: signIn,
     signOut: signOut,
+    getFamily: activeFamily,
+    setFamily: setFamily,
     syncNow: syncNow,
     scheduleSync: scheduleSync,
     startRealtime: startRealtime,
