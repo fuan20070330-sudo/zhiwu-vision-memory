@@ -143,8 +143,8 @@ function renderProactiveAdviceCard() {
   }
   var list = buildProactiveAdvice(4);
   if (!list.length) return '';
-  var h = '<div class="card advisor-card"><div class="card-head"><h2>今日提醒</h2><span class="quiet-badge">按库存与饮食生成</span></div>';
-  h += '<div class="advisor-sub">根据临期物品和今天的饮食，整理出可以直接执行的下一步。</div>';
+  var h = '<div class="card advisor-card"><div class="card-head"><h2>今日提醒</h2></div>';
+
   list.forEach(function (item) { h += advisorAdviceCardHTML(item); });
   h += '<div class="disclaimer">食谱与营养建议仅供参考；药品请以说明书和医嘱为准。</div></div>';
   return h;

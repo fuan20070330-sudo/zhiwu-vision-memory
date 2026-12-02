@@ -173,7 +173,7 @@ function memoryResultCard(result) {
 function memoryResultsHTML() {
   var q = memoryQ.trim();
   if (!q) {
-    return '<div class="memory-empty-state"><div class="ic">🔎</div><b>从一个问题开始</b><p>不用记文件名，也不用翻列表。直接描述你记得的线索。</p></div>';
+    return '<div class="memory-empty-state"><div class="ic">🔎</div><b>开始查找</b></div>';
   }
   var parsed = runMemorySearch(q);
   var html = '<div class="memory-search-meta"><span>' + esc(memorySearchMeta(parsed)) + '</span><b>' + parsed.results.length + ' 条相关记忆</b></div>';
@@ -274,9 +274,7 @@ function renderMemory() {
   ensureMemoryData();
   var st = memoryStats();
   var html = '<div class="memory-hero">';
-  html += '<div class="memory-kicker">家庭视觉记忆</div>';
-  html += '<h2>用一句话，找回生活里的东西</h2>';
-  html += '<p>把物品、位置、时间和事件连在一起，不用再翻列表回忆。</p>';
+
   html += '<div class="memory-searchbar"><input id="memorySearchInput" placeholder="例如：卧室的充电线在哪？" value="' + esc(memoryQ) + '" oncompositionstart="memorySearchComposition(true)" oncompositionend="memorySearchComposition(false, this.value)" oninput="memorySearch(this.value)" onkeydown="if(event.key===\'Enter\'){memoryQ=this.value;document.getElementById(\'memorySearchResults\').innerHTML=memoryResultsHTML();}" /><button onclick="memoryQ=(document.getElementById(\'memorySearchInput\').value||\'\');renderMemory();">寻找</button></div>';
   html += '<div class="memory-examples"><button onclick="memoryUseExample(\'卧室的充电线在哪？\')">卧室的充电线在哪？</button><button onclick="memoryUseExample(\'上周动过哪些东西？\')">上周动过哪些东西？</button><button onclick="memoryUseExample(\'冰箱里有什么快过期？\')">冰箱里有什么快过期？</button></div>';
   html += '</div>';
@@ -291,8 +289,8 @@ function renderMemory() {
 
   html += '<div class="memory-insight"><div><span>最常记录位置</span><b>' + esc(st.topLocation) + '</b></div><div><span>7 天内到期</span><b class="' + (st.expiring ? 'warn' : '') + '">' + st.expiring + ' 件</b></div><div><span>记忆引擎</span><b>本地可解释检索</b></div></div>';
 
-  html += '<div class="card"><h3>🗺 位置记忆簇 <span class="link" onclick="go(\'items\')">全部物品 →</span></h3><div class="muted" style="margin-bottom:10px">同一位置里的物品会聚成一个记忆节点，点击即可回查。</div>' + memoryLocationsHTML() + '</div>';
+  html += '<div class="card"><h3>🗺 位置记忆簇 <span class="link" onclick="go(\'items\')">全部物品 →</span></h3>' + memoryLocationsHTML() + '</div>';
   html += '<div class="card"><h3>🕰 最近发生的记忆</h3>' + memoryTimelineHTML(10) + '</div>';
-  html += '<div class="card"><h3>💡 视忆使用提示</h3><div class="about-line">• 问题里带“房间/柜子/物品名”更容易命中。</div><div class="about-line">• 加入“今天、上周、上个月”可以按时间回溯。</div><div class="about-line">• 移动物品时修改位置，系统会自动留下位置变更事件。</div></div>';
+
   document.getElementById('view').innerHTML = html;
 }

@@ -237,7 +237,7 @@ function renderHome() {
   html += '  <div class="hero-copy">';
   html += '    <div class="hero-kicker">家庭视觉记忆</div>';
   html += '    <h2 class="t1">拍一下，记住东西放在哪</h2>';
-  html += '    <p class="t2">物品、保质期和三餐，一次拍照归档。以后用一句话就能找回。</p>';
+  html += '    <p class="t2">物品 / 保质期 / 饮食</p>';
   html += '    <div class="hero-actions"><span class="hero-cta"><span data-icon="camera"></span>开始拍照</span><span class="hero-note">支持相册导入</span></div>';
   html += '  </div>';
   html += '  <div class="capture-preview" aria-hidden="true">';
@@ -268,8 +268,7 @@ function renderHome() {
 
   html += '<section class="memory-callout" onclick="go(\'memory\')">';
   html += '  <div class="memory-callout-icon" data-icon="scan" aria-hidden="true"></div>';
-  html += '  <div class="memory-callout-body"><div class="eyebrow">家庭视觉记忆</div><div class="title">用一句话，找回生活里的东西</div><div class="sub">例如问：“书房的充电线在哪？”</div>';
-  html += '    <div class="memory-tags"><span>物品</span><span>位置</span><span>时间</span><span>事件</span></div></div>';
+  html += '  <div class="memory-callout-body"><div class="title">视忆</div></div>';
   html += '  <div class="memory-callout-arrow" data-icon="arrow-right" aria-hidden="true"></div>';
   html += '</section>';
 
