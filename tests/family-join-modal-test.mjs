@@ -45,4 +45,8 @@ anonymous.context.openJoinFamilyModal();
 assert.ok(anonymous.getModal().includes('family_join_code'));
 assert.ok(anonymous.getModal().includes('登录并加入'));
 
+const premium = load({ loggedIn: true, premium: true });
+premium.context.openCreateFamilyModal();
+assert.ok(premium.getModal().includes('family_name'), 'premium create-family button should open without recursive gating');
+
 console.log('family join modal tests: ok');

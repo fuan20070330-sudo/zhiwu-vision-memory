@@ -140,7 +140,10 @@ function familyCardHTML() {
 }
 
 function openCreateFamilyModal() {
-  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('家庭共享空间', openCreateFamilyModal)) return;
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
+    Membership.require('家庭共享空间', openCreateFamilyModal);
+    return;
+  }
   if (!familyLoggedIn()) { openAuthModal(); return; }
   var html = modalHead('👨‍👩‍👧‍👦 创建家庭空间');
   html += '<div class="field"><label>家庭名称</label><input id="family_name" maxlength="30" placeholder="例如：我们的家 / 301 宿舍" /></div>';
@@ -218,7 +221,10 @@ function familyJoinSubmit() {
   });
 }
 function openFamilyManageModal() {
-  if (typeof Membership !== 'undefined' && Membership.require && !Membership.require('家庭共享空间', openFamilyManageModal)) return;
+  if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
+    Membership.require('家庭共享空间', openFamilyManageModal);
+    return;
+  }
   var fam = familyActive();
   if (!fam) { openCreateFamilyModal(); return; }
   var html = modalHead('👥 管理家庭空间');
