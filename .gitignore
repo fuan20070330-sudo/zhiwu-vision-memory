@@ -1,0 +1,6 @@
+after-desktop.png
+after-mobile.png
+before-desktop.png
+before-mobile.png
+.DS_Store
+node_modules/

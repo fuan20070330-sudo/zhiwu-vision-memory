@@ -204,9 +204,8 @@ function render() {
 /* 底部导航角标：临期(<=7天+过期) 数量 */
 function updateExpiryBadge() {
   var n = countUrgent();
-  var nav = $('#mainnav .nav-item[data-view="expiry"] span');
+  var nav = $('#mainnav .nav-item[data-view="expiry"] .nav-icon');
   if (!nav) return;
-  nav.textContent = n > 0 ? '⏰' : '⏰';
   nav.setAttribute('data-badge', n > 0 ? String(n) : '');
 }
 function countUrgent() {
@@ -233,63 +232,90 @@ function renderHome() {
   }).filter(function (i) { return daysUntil(i.expireDate) <= 30; }).slice(0, 3);
   var recent = activeItems().slice().sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); }).slice(0, 3);
 
-  var html = '';
-  html += '<div class="hero-capture" onclick="openCapture()">';
-  html += '  <div class="big">📷</div>';
-  html += '  <div><div class="t1">拍一下，管理生活</div><div class="t2">物品入库 / 保质期 / 记一餐 · 一次拍照智能识别</div></div>';
-  html += '</div>';
+  var html = '<div class="home-dashboard">';
+  html += '<section class="hero-capture" onclick="openCapture()" aria-label="拍照归档物品、保质期或饮食">';
+  html += '  <div class="hero-copy">';
+  html += '    <div class="hero-kicker">家庭视觉记忆</div>';
+  html += '    <h2 class="t1">拍一下，记住东西放在哪</h2>';
+  html += '    <p class="t2">物品、保质期和三餐，一次拍照归档。以后用一句话就能找回。</p>';
+  html += '    <div class="hero-actions"><span class="hero-cta"><span data-icon="camera"></span>开始拍照</span><span class="hero-note">支持相册导入</span></div>';
+  html += '  </div>';
+  html += '  <div class="capture-preview" aria-hidden="true">';
+  html += '    <div class="capture-preview-head"><span>最近归档</span><span class="capture-status"><i></i>可取景</span></div>';
+  html += '    <div class="capture-scene">';
+  if (recent.length === 0) {
+    html += '      <div class="capture-empty">等待第一件物品</div>';
+  } else {
+    html += '      <div class="preview-grid">';
+    recent.forEach(function (i) {
+      html += '        <div class="preview-item"><span class="preview-icon">' + fallbackIcon(i) + '</span><span class="preview-name">' + esc(i.name) + '</span><small>' + esc(i.location || '未设置位置') + '</small></div>';
+    });
+    html += '      </div>';
+  }
+  html += '    </div>';
+  html += '    <div class="capture-corner capture-corner-tl"></div><div class="capture-corner capture-corner-tr"></div>';
+  html += '    <div class="capture-corner capture-corner-bl"></div><div class="capture-corner capture-corner-br"></div>';
+  html += '  </div>';
+  html += '</section>';
 
-  html += '<div class="stat-grid">';
-  html += '<div class="stat"><div class="num">' + st.items + '</div><div class="lbl">物品总数</div></div>';
-  html += '<div class="stat"><div class="num ' + (st.urgent > 0 ? 'warn' : '') + '">' + st.urgent + '</div><div class="lbl">临期/过期</div></div>';
-  html += '<div class="stat"><div class="num">' + st.kcal + '</div><div class="lbl">今日摄入 kcal</div></div>';
-  html += '</div>';
+  html += '<section class="stat-grid" aria-label="家庭数据概览">';
+  html += '  <div class="stat"><div class="num">' + st.items + '</div><div class="lbl">物品总数</div></div>';
+  html += '  <div class="stat"><div class="num ' + (st.urgent > 0 ? 'warn' : '') + '">' + st.urgent + '</div><div class="lbl">临期或过期</div></div>';
+  html += '  <div class="stat"><div class="num">' + st.kcal + '</div><div class="lbl">今日摄入 kcal</div></div>';
+  html += '</section>';
 
   if (typeof renderProactiveAdviceCard === 'function') html += renderProactiveAdviceCard();
 
-  html += '<div class="memory-callout" onclick="go(\'memory\')">';
-  html += '  <div class="memory-callout-icon">🧠</div>';
-  html += '  <div class="memory-callout-body"><div class="eyebrow">家庭视觉记忆</div><div class="title">用一句话，找回生活里的每件东西</div><div class="sub">试试问：“书房的充电线在哪？”</div></div>';
-  html += '  <div class="memory-callout-arrow">→</div>';
-  html += '</div>';
+  html += '<section class="memory-callout" onclick="go(\'memory\')">';
+  html += '  <div class="memory-callout-icon" data-icon="scan" aria-hidden="true"></div>';
+  html += '  <div class="memory-callout-body"><div class="eyebrow">家庭视觉记忆</div><div class="title">用一句话，找回生活里的东西</div><div class="sub">例如问：“书房的充电线在哪？”</div>';
+  html += '    <div class="memory-tags"><span>物品</span><span>位置</span><span>时间</span><span>事件</span></div></div>';
+  html += '  <div class="memory-callout-arrow" data-icon="arrow-right" aria-hidden="true"></div>';
+  html += '</section>';
 
-  html += '<div class="card"><h3>⏰ 临期提醒 <span class="link" onclick="go(\'expiry\')">全部 →</span></h3>';
+  html += '<section class="card home-card home-expiry"><div class="card-head"><h2>临期提醒</h2><button class="text-link" onclick="go(\'expiry\')">查看全部</button></div>';
   if (exp.length === 0) {
-    html += '<div class="muted">暂无临期物品，继续保持 ✅</div>';
+    html += '<div class="empty-inline">暂无临期物品</div>';
   } else {
+    html += '<div class="compact-list">';
     exp.forEach(function (i) {
       var d = daysUntil(i.expireDate);
-      html += '<div class="expiry-row" style="padding:7px 0;border-bottom:1px solid var(--line)">';
+      html += '<div class="expiry-row">';
       html += '  <div class="pic">' + fallbackIcon(i) + '</div>';
       html += '  <div class="meta"><div class="name">' + esc(i.name) + '</div><div class="sub">' + esc(i.location || '') + (i.storage ? ' · ' + esc(i.storage) : '') + '</div></div>';
       html += '  <div class="right">' + daysChip(d) + '</div>';
       html += '</div>';
     });
+    html += '</div>';
   }
-  html += '</div>';
+  html += '</section>';
 
-  html += '<div class="card"><h3>📦 最近入库 <span class="link" onclick="go(\'items\')">物品库 →</span></h3>';
-  if (recent.length === 0) { html += '<div class="muted">还没有物品，点上方“拍一下”入库吧</div>'; }
-  else {
+  html += '<section class="card home-card home-recent"><div class="card-head"><h2>最近归档</h2><button class="text-link" onclick="go(\'items\')">物品库</button></div>';
+  if (recent.length === 0) {
+    html += '<div class="empty-inline">还没有物品，从上方拍照开始</div>';
+  } else {
+    html += '<div class="compact-list">';
     recent.forEach(function (i) {
-      html += '<div class="expiry-row" style="padding:7px 0;border-bottom:1px solid var(--line)" onclick="openItemDetail(\'' + i.id + '\')">';
+      html += '<div class="expiry-row" onclick="openItemDetail(\'' + i.id + '\')">';
       html += '  <div class="pic">' + fallbackIcon(i) + '</div>';
-      html += '  <div class="meta"><div class="name">' + esc(i.name) + '</div><div class="sub">📍 ' + esc(i.location || '未设置位置') + '</div></div>';
+      html += '  <div class="meta"><div class="name">' + esc(i.name) + '</div><div class="sub"><span data-icon="pin"></span>' + esc(i.location || '未设置位置') + '</div></div>';
       html += '  <div class="right"><span class="tag cat">' + esc(i.category || '其他') + '</span></div>';
       html += '</div>';
     });
+    html += '</div>';
   }
-  html += '</div>';
+  html += '</section>';
 
-  html += '<div class="card"><h3>🍱 今日饮食 <span class="link" onclick="go(\'diet\')">详情 →</span></h3>';
+  html += '<section class="card home-card home-diet"><div class="card-head"><h2>今日饮食</h2><button class="text-link" onclick="go(\'diet\')">查看详情</button></div>';
   var pct = Math.min(100, Math.round(st.kcal / st.target * 100));
-  html += '<div style="display:flex;justify-content:space-between;font-size:12.5px"><span class="muted">目标 ' + st.target + ' kcal</span><span>' + (st.kcal > st.target ? '已超标 ⚠️' : '进度 ' + pct + '%') + '</span></div>';
+  html += '<div class="diet-summary"><span>目标 ' + st.target + ' kcal</span><strong>' + (st.kcal > st.target ? '已超出目标' : '完成 ' + pct + '%') + '</strong></div>';
   html += '<div class="kcal-progress"><i style="width:' + pct + '%" class="' + (st.kcal > st.target ? 'over' : '') + '"></i></div>';
+  html += '<div class="diet-foot"><span>' + st.kcal + ' kcal</span><span>' + Math.max(0, st.target - st.kcal) + ' kcal 可用</span></div>';
+  html += '</section>';
   html += '</div>';
 
   $('#view').innerHTML = html;
 }
-
 /* =========================================================
    第 2 部分：物品库 / 保质期 视图与操作
    ========================================================= */
@@ -313,7 +339,7 @@ function renderItems() {
   activeItems().forEach(function (i) { if (cats.indexOf(i.category) < 0) cats.push(i.category); });
 
   var html = '<div class="card" style="padding:12px">';
-  html += '<div class="searchbar"><input id="itemSearch" placeholder="🔍 搜索名称 / 位置 / 分类…" value="' + esc(itemQ) + '" oncompositionstart="itemSearchComposition(true)" oncompositionend="itemSearchComposition(false, this.value)" oninput="itemSearch(this.value)" /></div>';
+  html += '<div class="searchbar"><input id="itemSearch" placeholder="搜索名称、位置或分类" value="' + esc(itemQ) + '" oncompositionstart="itemSearchComposition(true)" oncompositionend="itemSearchComposition(false, this.value)" oninput="itemSearch(this.value)" /></div>';
   html += '<div class="chips">';
   cats.forEach(function (c) {
     html += '<button class="chip' + (c === itemCat ? ' active' : '') + '" onclick="itemCatFilter(\'' + c + '\')">' + esc(c) + '</button>';
@@ -685,5 +711,7 @@ function openItemDetail(id) {
   hid.type = 'hidden'; hid.id = 'f_id'; hid.value = it.id;
   $('#modal-root .modal').appendChild(hid);
 }
+
+
 
 

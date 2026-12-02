@@ -135,7 +135,7 @@ function advisorAdviceCardHTML(advice) {
 }
 function renderProactiveAdviceCard() {
   if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
-    var locked = '<div class="card advisor-card advisor-locked"><h3>✨ 今日主动建议 <span class="membership-badge">会员专享</span></h3>';
+    var locked = '<div class="card advisor-card advisor-locked"><div class="card-head"><h2>今日提醒</h2><span class="quiet-badge">会员专享</span></div>';
     locked += '<div class="advisor-lock-teaser"><div class="advisor-lock-icon">🔒</div><div><b>临期食谱与营养建议</b><p>会员可根据临期食品自动匹配食谱，并结合今日蛋白质摄入生成晚餐建议。</p></div></div>';
     locked += '<button class="btn btn-primary btn-block" onclick="openPremiumPaywall(\'临期食谱与营养建议\')">⭐ 开通会员解锁</button>';
     locked += '</div>';
@@ -143,8 +143,8 @@ function renderProactiveAdviceCard() {
   }
   var list = buildProactiveAdvice(4);
   if (!list.length) return '';
-  var h = '<div class="card advisor-card"><h3>✨ 今日主动建议 <span class="advisor-badge">规则引擎 · 可解释</span></h3>';
-  h += '<div class="advisor-sub">结合临期物品和今日饮食，给出可以直接执行的下一步。</div>';
+  var h = '<div class="card advisor-card"><div class="card-head"><h2>今日提醒</h2><span class="quiet-badge">按库存与饮食生成</span></div>';
+  h += '<div class="advisor-sub">根据临期物品和今天的饮食，整理出可以直接执行的下一步。</div>';
   list.forEach(function (item) { h += advisorAdviceCardHTML(item); });
   h += '<div class="disclaimer">食谱与营养建议仅供参考；药品请以说明书和医嘱为准。</div></div>';
   return h;
@@ -191,3 +191,4 @@ function openMedicineCheck(itemId) {
   html += '<div class="disclaimer">本提示不构成医疗建议；如已过期或性状改变，请停止使用并规范处理。</div>';
   openModal(html, true);
 }
+
