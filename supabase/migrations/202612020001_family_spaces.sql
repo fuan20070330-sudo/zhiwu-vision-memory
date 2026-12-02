@@ -135,11 +135,11 @@ end;
 $$;
 
 create or replace function public.join_family_space(p_code text)
-returns table(id uuid, name text, invite_code text, role text)
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $$
+as $
 declare
   v_uid uuid := auth.uid();
   v_family public.families%rowtype;
@@ -154,9 +154,16 @@ begin
   on conflict (family_id, user_id) do nothing;
   select fm.role into v_role from public.family_members fm
   where fm.family_id = v_family.id and fm.user_id = v_uid;
-  return query select v_family.id, v_family.name, v_family.invite_code, coalesce(v_role, 'member');
+  return jsonb_build_object(
+    'id', v_family.id,
+    'name', v_family.name,
+    'invite_code', v_family.invite_code,
+    'role', coalesce(v_role, 'member')
+  );
 end;
-$$;
+$;
+
+grant execute on function public.join_family_space(text) to authenticated;
 
 create or replace function public.regenerate_family_invite(p_family_id uuid)
 returns text
