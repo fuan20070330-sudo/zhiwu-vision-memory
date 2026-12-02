@@ -44,6 +44,42 @@ function deviceId() {
   } catch (e) { return 'dev-anon'; }
 }
 function nowUTC() { return new Date().toISOString(); }
+
+/* ---------- 视觉记忆事件 ---------- */
+function ensureMemoryData() {
+  if (!Array.isArray(DB.memoryEvents)) DB.memoryEvents = [];
+  var known = {};
+  DB.memoryEvents.forEach(function (e) { if (e && e.itemId) known[e.itemId] = true; });
+  DB.items.forEach(function (item, idx) {
+    if (known[item.id]) return;
+    var day = item.createdAt || todayISO();
+    var hour = String(9 + (idx % 8)).padStart(2, '0');
+    DB.memoryEvents.push({
+      id: 'mem-' + (item.id || idx),
+      itemId: item.id,
+      itemName: item.name || '未命名物品',
+      type: 'created',
+      location: item.location || '',
+      detail: '首次记录到家庭视觉记忆',
+      at: day + 'T' + hour + ':00:00'
+    });
+  });
+  if (DB.memoryEvents.length > 400) DB.memoryEvents = DB.memoryEvents.slice(-400);
+}
+function recordMemoryEvent(item, type, detail, location) {
+  if (!item) return;
+  ensureMemoryData();
+  DB.memoryEvents.unshift({
+    id: uid(),
+    itemId: item.id,
+    itemName: item.name || '未命名物品',
+    type: type || 'updated',
+    location: location === undefined ? (item.location || '') : location,
+    detail: detail || '',
+    at: nowUTC()
+  });
+  if (DB.memoryEvents.length > 400) DB.memoryEvents.length = 400;
+}
 function ensureMeta() {
   if (!DB.meta) DB.meta = {};
   if (!DB.meta.deviceId) DB.meta.deviceId = deviceId();
@@ -88,6 +124,7 @@ function applyRemoteSnapshot(snap) {
   applyingRemote = true;
   DB = snap;
   ensureMeta();
+  ensureMemoryData();
   DB.meta.dirty = false;
   saveDB(true);
   applyingRemote = false;
@@ -146,10 +183,12 @@ function currentView() {
   return (location.hash || '#home').replace('#', '') || 'home';
 }
 function render() {
+  ensureMemoryData();
   var v = currentView();
   var map = {
     home: renderHome,
     items: renderItems,
+    memory: renderMemory,
     expiry: renderExpiry,
     diet: renderDiet,
     profile: renderProfile
@@ -204,6 +243,12 @@ function renderHome() {
   html += '<div class="stat"><div class="num">' + st.items + '</div><div class="lbl">物品总数</div></div>';
   html += '<div class="stat"><div class="num ' + (st.urgent > 0 ? 'warn' : '') + '">' + st.urgent + '</div><div class="lbl">临期/过期</div></div>';
   html += '<div class="stat"><div class="num">' + st.kcal + '</div><div class="lbl">今日摄入 kcal</div></div>';
+  html += '</div>';
+
+  html += '<div class="memory-callout" onclick="go(\'memory\')">';
+  html += '  <div class="memory-callout-icon">🧠</div>';
+  html += '  <div class="memory-callout-body"><div class="eyebrow">家庭视觉记忆</div><div class="title">用一句话，找回生活里的每件东西</div><div class="sub">试试问：“书房的充电线在哪？”</div></div>';
+  html += '  <div class="memory-callout-arrow">→</div>';
   html += '</div>';
 
   html += '<div class="card"><h3>⏰ 临期提醒 <span class="link" onclick="go(\'expiry\')">全部 →</span></h3>';
@@ -401,8 +446,15 @@ function expireAction(id, act) {
   var item = null;
   DB.items.forEach(function (i) { if (i.id === id) item = i; });
   if (!item) return;
-  if (act === 'eat' || act === 'use') { item.status = 'done'; item.doneNote = act === 'eat' ? '已食用' : '已用完'; }
-  else { item.status = 'done'; item.doneNote = '已丢弃'; }
+  if (act === 'eat' || act === 'use') {
+    item.status = 'done';
+    item.doneNote = act === 'eat' ? '已食用' : '已用完';
+    recordMemoryEvent(item, act === 'eat' ? 'consumed' : 'used', act === 'eat' ? '标记为已食用' : '标记为已用完');
+  } else {
+    item.status = 'done';
+    item.doneNote = '已丢弃';
+    recordMemoryEvent(item, 'discarded', '标记为已丢弃');
+  }
   saveDB();
   render();
   toast('已处理：' + item.name);
@@ -507,7 +559,13 @@ function saveItemForm() {
   var target = null;
   DB.items.forEach(function (i) { if (i.id === existingId) target = i; });
   if (target) {
+    var oldLocation = target.location || '';
     Object.keys(data).forEach(function (k) { target[k] = data[k]; });
+    if (oldLocation !== data.location) {
+      recordMemoryEvent(target, 'moved', '从“' + (oldLocation || '未设置位置') + '”移至“' + data.location + '”');
+    } else {
+      recordMemoryEvent(target, 'updated', '物品资料已更新');
+    }
     toast('已保存：' + name);
   } else {
     var item = {
@@ -516,6 +574,7 @@ function saveItemForm() {
     };
     Object.keys(data).forEach(function (k) { item[k] = data[k]; });
     DB.items.push(item);
+    recordMemoryEvent(item, 'created', '通过手动入库记录位置');
     toast('已入库：' + name);
   }
   saveDB(); closeModal(); render();
@@ -523,6 +582,9 @@ function saveItemForm() {
 
 function deleteItem(id) {
   if (!window.confirm('确定删除该物品？此操作不可恢复。')) return;
+  var removed = null;
+  DB.items.forEach(function (i) { if (i.id === id) removed = i; });
+  if (removed) recordMemoryEvent(removed, 'deleted', '从物品库中删除');
   DB.items = DB.items.filter(function (i) { return i.id !== id; });
   saveDB(); closeModal(); render();
   toast('已删除');

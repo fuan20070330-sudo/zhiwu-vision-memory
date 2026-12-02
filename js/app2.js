@@ -179,7 +179,8 @@ function renderProfile() {
   html += '<div class="about-line"><b>产品：</b>智物精管·视忆 · 家庭视觉记忆与主动服务智能体</div>';
   html += '<div class="about-line"><b>赛道：</b>软件开发方向一（AI 创新应用）</div>';
   html += '<div class="about-line"><b>形态：</b>本页为“网页版交互原型”，识别结果当前为本地模拟（演示模式）。</div>';
-  html += '<div class="about-line"><b>真实接入：</b>把照片上传后端后，经“意图路由”调用视觉大模型 / OCR，返回结构与 docs/04 一致，即可替换模拟数据。</div>';
+  html += '<div class="about-line"><b>创新版：</b>已加入家庭视觉记忆图谱，可自然语言检索并回溯物品位置与处理事件。</div>';
+  html += '<div class="about-line"><b>真实接入：</b>把照片上传后端后，经“意图路由”调用视觉大模型 / OCR，返回结构化结果即可替换模拟数据。</div>';
   html += '<div class="disclaimer">健康建议仅供参考，不构成医疗建议。数据保存在本机浏览器 localStorage。</div>';
   html += '</div>';
 
@@ -376,14 +377,16 @@ function saveItemConfirm() {
   rows.forEach(function (row) {
     var name = (row.querySelector('.cname').value || '').trim();
     if (!name) return;
-    DB.items.push({
+    var recognized = {
       id: uid(), name: name, kind: 'object', status: 'active', icon: '',
       category: row.querySelector('.ccat').value || '其他',
       count: Math.max(1, parseInt(row.querySelector('.ccount').value, 10) || 1),
       location: (row.querySelector('.cloc').value || '').trim() || '未设置位置',
       note: (row.querySelector('.cnote').value || '').trim(),
       createdAt: todayISO(), expireDate: '', storage: ''
-    });
+    };
+    DB.items.push(recognized);
+    recordMemoryEvent(recognized, 'created', '通过拍照识别入库并记录位置');
     added++;
   });
   if (added === 0) { toast('请至少保留一项'); return; }
@@ -420,14 +423,16 @@ function saveExpiryConfirm() {
   if (!name) { toast('请填写名称'); return; }
   if (!expire) { toast('请选择到期日'); return; }
   var kind = $('#ex_kind').value;
-  DB.items.push({
+  var expiryItem = {
     id: uid(), name: name, kind: kind, status: 'active', icon: '',
     category: kind === 'medicine' ? '药品' : '食品',
     count: Math.max(1, parseInt($('#ex_count').value, 10) || 1),
     location: kind === 'medicine' ? '药箱' : '冰箱·冷藏层',
     storage: $('#ex_storage').value,
     expireDate: expire, note: '', createdAt: todayISO()
-  });
+  };
+  DB.items.push(expiryItem);
+  recordMemoryEvent(expiryItem, 'created', '识别保质期并建立到期记忆');
   saveDB(); closeModal(); go('expiry'); toast('已保存并开启到期提醒');
 }
 
