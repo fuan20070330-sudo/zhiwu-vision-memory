@@ -180,6 +180,17 @@ function membershipRefresh() {
     });
   }).catch(function () { return false; });
 }
+window.Membership = {
+  isPremium: membershipIsPremium,
+  require: membershipRequire,
+  cardHTML: membershipCardHTML,
+  openPaywall: openPremiumPaywall,
+  activate: membershipActivate,
+  refresh: membershipRefresh,
+  expiryText: membershipExpiryText,
+  daysLeft: membershipDaysLeft
+};
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   setTimeout(function () { membershipRefresh(); }, 1200);
 }
