@@ -683,3 +683,32 @@ a { color: var(--brand-2); }
 .expiry-card.selected { border-color: var(--brand); outline: 1px solid var(--brand); outline-offset: -1px; background: #fcf3ef; }
 .expiry-batch-toolbar { margin-bottom: 12px; }
 .item-card, .expiry-card { scroll-margin-top: 92px; }
+
+/* 视忆语音操作 */
+.memory-searchbar .voice-search-btn {
+  width: 44px; min-width: 44px; padding: 0; border-radius: 9px;
+  border: 1px solid rgba(255, 250, 244, .18); background: #fffaf4; color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.memory-searchbar .voice-search-btn:hover { background: #f6ece3; }
+.memory-searchbar .voice-search-btn.listening { background: #a33a25; border-color: #a33a25; color: #fff; animation: voicePulse 1.35s ease-in-out infinite; }
+.voice-mic-icon { display: inline-flex; width: 21px; height: 21px; }
+.voice-mic-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.voice-status { position: relative; z-index: 1; display: none; margin-top: 10px; color: #d8c9bd; font-size: 12px; line-height: 1.55; }
+.voice-status:not(:empty) { display: block; }
+.voice-status.ok { color: #b8dfc7; }
+.voice-status.warn { color: #ffd0c4; }
+.voice-delete-copy { font-size: 13px; color: var(--secondary); margin-bottom: 12px; }
+.voice-delete-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.voice-delete-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.voice-delete-option { width: 100%; text-align: left; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf4; }
+.voice-delete-option span { display: block; font-size: 13px; font-weight: 600; }
+.voice-delete-option small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.voice-delete-option:hover { border-color: var(--brand); }
+@keyframes voicePulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(163,58,37,.26); } 50% { box-shadow: 0 0 0 8px rgba(163,58,37,0); } }
+@media (prefers-reduced-motion: reduce) { .memory-searchbar .voice-search-btn.listening { animation: none; } }
+@media (max-width: 560px) {
+  .memory-searchbar { gap: 6px; }
+  .memory-searchbar .voice-search-btn { width: 42px; min-width: 42px; }
+  .memory-searchbar button:not(.voice-search-btn) { min-width: 58px; padding: 0 10px; font-size: 12px; }
+}

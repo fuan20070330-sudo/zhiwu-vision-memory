@@ -275,8 +275,9 @@ function renderMemory() {
   var st = memoryStats();
   var html = '<div class="memory-hero">';
 
-  html += '<div class="memory-searchbar"><input id="memorySearchInput" placeholder="例如：卧室的充电线在哪？" value="' + esc(memoryQ) + '" oncompositionstart="memorySearchComposition(true)" oncompositionend="memorySearchComposition(false, this.value)" oninput="memorySearch(this.value)" onkeydown="if(event.key===\'Enter\'){memoryQ=this.value;document.getElementById(\'memorySearchResults\').innerHTML=memoryResultsHTML();}" /><button onclick="memoryQ=(document.getElementById(\'memorySearchInput\').value||\'\');renderMemory();">寻找</button></div>';
+  html += '<div class="memory-searchbar"><input id="memorySearchInput" placeholder="例如：卧室的充电线在哪？" value="' + esc(memoryQ) + '" oncompositionstart="memorySearchComposition(true)" oncompositionend="memorySearchComposition(false, this.value)" oninput="memorySearch(this.value)" onkeydown="if(event.key===\'Enter\'){memoryQ=this.value;document.getElementById(\'memorySearchResults\').innerHTML=memoryResultsHTML();}" />' + voiceMemoryButtonHTML() + '<button onclick="memoryQ=(document.getElementById(\'memorySearchInput\').value||\'\');renderMemory();">寻找</button></div>';
   html += '<div class="memory-examples"><button onclick="memoryUseExample(\'卧室的充电线在哪？\')">卧室的充电线在哪？</button><button onclick="memoryUseExample(\'上周动过哪些东西？\')">上周动过哪些东西？</button><button onclick="memoryUseExample(\'冰箱里有什么快过期？\')">冰箱里有什么快过期？</button></div>';
+  html += '<div id="voiceStatus" class="voice-status" aria-live="polite"></div>';
   html += '</div>';
 
   html += '<div class="memory-stat-grid">';

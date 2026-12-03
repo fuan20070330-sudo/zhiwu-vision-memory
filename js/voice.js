@@ -1,0 +1,257 @@
+/* =========================================================
+   智物精管·视忆 —— 语音操作
+   支持：查找物品、添加物品、删除物品
+   ========================================================= */
+var voiceRecognition = null;
+var voiceListening = false;
+var voiceFinalHandled = false;
+
+function voiceSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+function voiceNormalize(text) {
+  return String(text || '')
+    .replace(/[，。！？、,.!?；;：:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function voiceParseNumber(text) {
+  var map = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  if (/^\d+$/.test(text)) return parseInt(text, 10);
+  if (text === '十') return 10;
+  if (/^十[一二三四五六七八九]$/.test(text)) return 10 + map[text.slice(1)];
+  if (/^[一二两三四五六七八九]十$/.test(text)) return map[text[0]] * 10;
+  if (/^[一二两三四五六七八九]十[一二三四五六七八九]$/.test(text)) return map[text[0]] * 10 + map[text[2]];
+  return map[text] || 1;
+}
+function voiceInferCategory(name) {
+  var n = String(name || '');
+  if (/充电|数据线|耳机|鼠标|键盘|平板|手机|电脑|相机|音箱|硬盘|U盘/i.test(n)) return '数码';
+  if (/药|胶囊|颗粒|片|口服液|创可贴|体温计/i.test(n)) return '药品';
+  if (/牛奶|酸奶|面包|饼干|水果|苹果|香蕉|饮料|茶|咖啡|米|面|油|盐|酱|食品|零食/i.test(n)) return '食品';
+  if (/雨伞|伞|杯|纸巾|洗发|沐浴|牙膏|牙刷|毛巾|剪刀|指甲|日用品/i.test(n)) return '日用品';
+  if (/笔|本|纸|书|文具|订书机|胶带/i.test(n)) return '文具';
+  if (/衣|裤|鞋|袜|帽|围巾|手套/i.test(n)) return '衣物';
+  if (/螺丝|扳手|钳|锤|工具/i.test(n)) return '工具';
+  if (/锅|碗|盘|刀|筷|厨具/i.test(n)) return '厨具';
+  if (/证件|身份证|护照|票据|发票|钥匙/i.test(n)) return '证件票据';
+  if (/球|拍|帐篷|户外|运动/i.test(n)) return '运动户外';
+  if (/吹风|电饭|电水|微波|小家电/i.test(n)) return '小家电';
+  return '其他';
+}
+function voiceParseAddCommand(text) {
+  var body = text
+    .replace(/^(请|帮我|麻烦)?(添加|新增|增加|记录|加)(一个|一件|物品)?/, '')
+    .replace(/^物品/, '')
+    .trim();
+  var count = 1;
+  var countMatch = body.match(/^([0-9一二两三四五六七八九十]+)(个|件|瓶|盒|包|袋)/);
+  if (countMatch) {
+    count = Math.max(1, voiceParseNumber(countMatch[1]));
+    body = body.slice(countMatch[0].length).trim();
+  }
+  var location = '未设置位置';
+  var name = body;
+  var locMatch = body.match(/^(.+?)(?:放在|放到|存到|存入|收纳到|置于)(.+)$/);
+  if (!locMatch) locMatch = body.match(/^(.+?)在(.+)$/);
+  if (locMatch) {
+    name = locMatch[1].trim();
+    location = locMatch[2].trim() || '未设置位置';
+  }
+  name = name.replace(/^(一个|一件)/, '').trim();
+  return { intent: 'add', name: name, location: location, count: count };
+}
+function parseVoiceCommand(raw) {
+  var text = voiceNormalize(raw);
+  var lower = text.toLowerCase();
+  if (!text) return { intent: 'empty', query: '' };
+  if (/^(请|帮我|麻烦)?(添加|新增|增加|记录|加)/.test(text) || /添加物品|新增物品|增加物品/.test(text)) {
+    return voiceParseAddCommand(text);
+  }
+  if (/^(删除|删掉|移除|去掉)/.test(text) || /删掉$|删除$/.test(text)) {
+    var del = text
+      .replace(/^把/, '')
+      .replace(/^(请|帮我|麻烦)?(删除|删掉|移除|去掉)/, '')
+      .replace(/(这个|那个)?(删掉|删除|移除|去掉)$/, '')
+      .trim();
+    return { intent: 'delete', query: del };
+  }
+  var search = text
+    .replace(/^(请|帮我|麻烦)?(查找|搜索|找一下|找|查一下|查)/, '')
+    .replace(/在哪里|在哪儿|在哪|放在哪里|放在哪儿|放在哪/g, '')
+    .replace(/的位置$/, '')
+    .replace(/^物品/, '')
+    .trim();
+  return { intent: 'search', query: search || text };
+}
+function voiceSetStatus(text, tone) {
+  var el = document.getElementById('voiceStatus');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'voice-status' + (tone ? ' ' + tone : '');
+}
+function voiceSetListening(active) {
+  voiceListening = !!active;
+  var btn = document.getElementById('voiceSearchBtn');
+  if (btn) {
+    btn.classList.toggle('listening', voiceListening);
+    btn.setAttribute('aria-pressed', voiceListening ? 'true' : 'false');
+    btn.title = voiceListening ? '停止语音识别' : '语音添加、删除或查找物品';
+  }
+}
+function stopVoiceRecognition() {
+  if (voiceRecognition) {
+    try { voiceRecognition.stop(); } catch (e) { /* ignore */ }
+  }
+  voiceSetListening(false);
+}
+function startVoiceRecognition() {
+  if (!voiceSupported()) {
+    voiceSetStatus('当前浏览器不支持语音识别，请使用 Chrome/Edge 或直接输入。', 'warn');
+    toast('当前浏览器不支持语音识别');
+    return;
+  }
+  if (voiceListening) { stopVoiceRecognition(); return; }
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  voiceRecognition = new Recognition();
+  voiceRecognition.lang = 'zh-CN';
+  voiceRecognition.continuous = false;
+  voiceRecognition.interimResults = true;
+  voiceRecognition.maxAlternatives = 1;
+  voiceFinalHandled = false;
+  voiceRecognition.onstart = function () {
+    voiceSetListening(true);
+    voiceSetStatus('正在听…可说：查找雨伞 / 添加雨伞放在玄关柜 / 删除雨伞');
+  };
+  voiceRecognition.onresult = function (event) {
+    var transcript = '';
+    var isFinal = false;
+    for (var i = event.resultIndex; i < event.results.length; i++) {
+      transcript += event.results[i][0].transcript;
+      if (event.results[i].isFinal) isFinal = true;
+    }
+    transcript = voiceNormalize(transcript);
+    if (transcript) voiceSetStatus('识别中：' + transcript);
+    if (isFinal && !voiceFinalHandled) {
+      voiceFinalHandled = true;
+      runVoiceCommand(transcript);
+    }
+  };
+  voiceRecognition.onerror = function (event) {
+    voiceSetListening(false);
+    var map = {
+      'not-allowed': '麦克风权限未开启，请在浏览器设置中允许麦克风。',
+      'no-speech': '没有听到语音，请靠近麦克风再试一次。',
+      'audio-capture': '没有找到可用麦克风。',
+      'network': '语音识别网络不可用，请稍后重试。',
+      'aborted': '语音识别已取消。'
+    };
+    voiceSetStatus(map[event.error] || ('语音识别失败：' + event.error), 'warn');
+  };
+  voiceRecognition.onend = function () {
+    voiceSetListening(false);
+  };
+  try { voiceRecognition.start(); } catch (e) {
+    voiceSetListening(false);
+    voiceSetStatus('语音识别启动失败，请稍后重试。', 'warn');
+  }
+}
+function toggleVoiceRecognition() {
+  if (voiceListening) stopVoiceRecognition();
+  else startVoiceRecognition();
+}
+function voiceRefreshStatus(text, tone) {
+  setTimeout(function () { voiceSetStatus(text, tone); }, 0);
+}
+function runVoiceCommand(raw) {
+  var command = parseVoiceCommand(raw);
+  if (command.intent === 'empty') {
+    voiceSetStatus('没有识别到有效指令。', 'warn');
+    return;
+  }
+  if (command.intent === 'add') {
+    if (!command.name) {
+      voiceSetStatus('请说出要添加的物品，例如“添加雨伞放在玄关柜”。', 'warn');
+      return;
+    }
+    var item = {
+      id: uid(), name: command.name, kind: 'object', status: 'active', icon: '',
+      category: voiceInferCategory(command.name), count: command.count || 1,
+      location: command.location || '未设置位置', note: '语音添加',
+      createdAt: todayISO(), expireDate: '', storage: '', doneNote: ''
+    };
+    DB.items.push(item);
+    recordMemoryEvent(item, 'created', '通过语音添加');
+    saveDB();
+    if (typeof renderMemory === 'function') renderMemory();
+    var addText = '已添加：' + item.name + '，位置：' + item.location;
+    voiceRefreshStatus(addText, 'ok');
+    toast(addText);
+    return;
+  }
+  if (command.intent === 'delete') {
+    if (!command.query) {
+      voiceSetStatus('请说出要删除的物品名称，例如“删除雨伞”。', 'warn');
+      return;
+    }
+    openVoiceDeleteConfirm(command.query);
+    return;
+  }
+  var query = command.query || '';
+  memoryQ = query;
+  if (typeof renderMemory === 'function') renderMemory();
+  var input = document.getElementById('memorySearchInput');
+  if (input) input.value = query;
+  voiceRefreshStatus('正在查找：' + query);
+}
+function openVoiceDeleteConfirm(query) {
+  var q = voiceNormalize(query).toLowerCase();
+  var matches = activeItems().filter(function (item) {
+    var name = String(item.name || '').toLowerCase();
+    var location = String(item.location || '').toLowerCase();
+    var note = String(item.note || '').toLowerCase();
+    return name.indexOf(q) >= 0 || q.indexOf(name) >= 0 || location.indexOf(q) >= 0 || note.indexOf(q) >= 0;
+  });
+  if (!matches.length) {
+    voiceSetStatus('没有找到要删除的物品：' + query, 'warn');
+    toast('没有找到：' + query);
+    return;
+  }
+  var html = modalHead('🎙️ 语音删除确认');
+  if (matches.length === 1) {
+    var item = matches[0];
+    html += '<div class="voice-delete-copy">找到物品 <b>' + esc(item.name) + '</b>，位置：' + esc(item.location || '未设置位置') + '</div>';
+    html += '<div class="voice-delete-actions"><button class="btn btn-danger" onclick="voiceDeleteItem(\'' + item.id + '\')">确认删除</button><button class="btn btn-ghost" onclick="voiceCancelDelete()">取消</button></div>';
+  } else {
+    html += '<div class="voice-delete-copy">找到 ' + matches.length + ' 件相关物品，请选择要删除的一项：</div><div class="voice-delete-list">';
+    matches.slice(0, 8).forEach(function (item) {
+      html += '<button class="voice-delete-option" onclick="voiceDeleteItem(\'' + item.id + '\')"><span>' + fallbackIcon(item) + ' ' + esc(item.name) + '</span><small>' + esc(item.location || '未设置位置') + '</small></button>';
+    });
+    html += '</div><button class="btn btn-ghost btn-block" onclick="voiceCancelDelete()">取消</button>';
+  }
+  openModal(html, true);
+}
+function voiceCancelDelete() {
+  closeModal();
+  voiceSetStatus('已取消删除。');
+}
+function voiceDeleteItem(id) {
+  var removed = null;
+  DB.items.forEach(function (item) { if (item.id === id) removed = item; });
+  if (!removed) { closeModal(); voiceSetStatus('物品不存在或已被删除。', 'warn'); return; }
+  recordMemoryEvent(removed, 'deleted', '通过语音删除');
+  DB.items = DB.items.filter(function (item) { return item.id !== id; });
+  saveDB();
+  closeModal();
+  if (typeof renderMemory === 'function') renderMemory();
+  voiceRefreshStatus('已删除：' + removed.name, 'ok');
+  toast('已删除：' + removed.name);
+}
+function voiceMemoryButtonHTML() {
+  return '<button class="voice-search-btn" id="voiceSearchBtn" type="button" aria-label="语音操作" aria-pressed="false" title="语音添加、删除或查找物品" onclick="toggleVoiceRecognition()"><span class="voice-mic-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"></path></svg></span></button>';
+}
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('hashchange', function () {
+    if (currentView && currentView() !== 'memory') stopVoiceRecognition();
+  });
+}
