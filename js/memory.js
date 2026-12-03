@@ -270,12 +270,21 @@ function memoryStats() {
   };
 }
 
+function memorySubmit(value) {
+  var text = String(value || '').trim();
+  if (!text) return;
+  if (typeof voiceHandleTypedCommand === 'function' && voiceHandleTypedCommand(text)) return;
+  memoryQ = text;
+  renderMemory();
+  var input = document.getElementById('memorySearchInput');
+  if (input) { input.value = text; input.focus(); }
+}
 function renderMemory() {
   ensureMemoryData();
   var st = memoryStats();
   var html = '<div class="memory-hero">';
 
-  html += '<div class="memory-searchbar"><input id="memorySearchInput" placeholder="例如：卧室的充电线在哪？" value="' + esc(memoryQ) + '" oncompositionstart="memorySearchComposition(true)" oncompositionend="memorySearchComposition(false, this.value)" oninput="memorySearch(this.value)" onkeydown="if(event.key===\'Enter\'){memoryQ=this.value;document.getElementById(\'memorySearchResults\').innerHTML=memoryResultsHTML();}" />' + voiceMemoryButtonHTML() + '<button onclick="memoryQ=(document.getElementById(\'memorySearchInput\').value||\'\');renderMemory();">寻找</button></div>';
+  html += '<div class="memory-searchbar"><input id="memorySearchInput" placeholder="例如：卧室的充电线在哪？" value="' + esc(memoryQ) + '" oncompositionstart="memorySearchComposition(true)" oncompositionend="memorySearchComposition(false, this.value)" oninput="memorySearch(this.value)" onkeydown="if(event.key===\'Enter\'){memorySubmit(this.value);}" />' + voiceMemoryButtonHTML() + '<button onclick="memorySubmit(document.getElementById(\'memorySearchInput\').value||\'\')">寻找</button></div>';
   html += '<div class="memory-examples"><button onclick="memoryUseExample(\'卧室的充电线在哪？\')">卧室的充电线在哪？</button><button onclick="memoryUseExample(\'上周动过哪些东西？\')">上周动过哪些东西？</button><button onclick="memoryUseExample(\'冰箱里有什么快过期？\')">冰箱里有什么快过期？</button></div>';
   html += '<div id="voiceStatus" class="voice-status" aria-live="polite"></div>';
   html += '</div>';

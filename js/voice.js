@@ -15,6 +15,9 @@ var voiceLastError = "";
 function voiceSupported() {
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 }
+function voiceIsEmbeddedBrowser() {
+  return /MicroMessenger|QQ\/|Weibo|AlipayClient|DingTalk|baiduboxapp/i.test((navigator && navigator.userAgent) || '');
+}
 function voiceNormalize(text) {
   return String(text || '')
     .replace(/[，。！？、,.!?；;：:]/g, ' ')
@@ -90,6 +93,12 @@ function parseVoiceCommand(raw) {
     .trim();
   return { intent: 'search', query: search || text };
 }
+function voiceHandleTypedCommand(raw) {
+  var command = parseVoiceCommand(raw);
+  if (command.intent !== 'add' && command.intent !== 'delete') return false;
+  runVoiceCommand(raw);
+  return true;
+}
 function voiceSetStatus(text, tone) {
   var el = document.getElementById('voiceStatus');
   if (!el) return;
@@ -148,8 +157,11 @@ function voiceFallbackToInput(message) {
 }
 function startVoiceRecognition(options) {
   if (!voiceSupported()) {
-    voiceSetStatus('当前浏览器不支持语音识别，请使用 Chrome/Edge 或直接输入。', 'warn');
-    toast('当前浏览器不支持语音识别');
+    voiceFallbackToInput('当前浏览器不支持网页语音识别。');
+    return;
+  }
+  if (voiceIsMobile() && voiceIsEmbeddedBrowser()) {
+    voiceFallbackToInput('当前内置浏览器不支持网页语音。请在系统浏览器打开，或直接使用键盘麦克风。');
     return;
   }
   if (voiceListening || voiceStarting) { stopVoiceRecognition(true); return; }
