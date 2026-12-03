@@ -9,6 +9,8 @@ var voiceManualStop = false;
 var voiceStarting = false;
 var voiceRetryCount = 0;
 var voiceRetryTimer = null;
+var voiceRetryScheduled = false;
+var voiceLastError = "";
 
 function voiceSupported() {
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -105,6 +107,7 @@ function voiceSetListening(active) {
 }
 function voiceClearRetryTimer() {
   if (voiceRetryTimer) { clearTimeout(voiceRetryTimer); voiceRetryTimer = null; }
+  voiceRetryScheduled = false;
 }
 function stopVoiceRecognition(userInitiated) {
   voiceManualStop = true;
@@ -127,6 +130,26 @@ function voiceEnsureMicrophone() {
     return false;
   });
 }
+function voiceScheduleRetry() {
+  if (voiceRetryScheduled) return;
+  voiceRetryScheduled = true;
+  voiceRetryCount++;
+  voiceSetStatus('浏览器中断了识别，正在自动重试…');
+  voiceClearRetryTimer();
+  voiceRetryScheduled = true;
+  voiceRetryTimer = setTimeout(function () {
+    voiceRetryScheduled = false;
+    startVoiceRecognition({ retryCount: voiceRetryCount });
+  }, 450);
+}
+function voiceFallbackToInput(message) {
+  voiceSetStatus((message || '网页语音识别暂不可用。') + ' 已切换到输入框，可使用手机键盘自带的麦克风继续说话。', 'warn');
+  var input = document.getElementById('memorySearchInput');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
 function startVoiceRecognition(options) {
   if (!voiceSupported()) {
     voiceSetStatus('当前浏览器不支持语音识别，请使用 Chrome/Edge 或直接输入。', 'warn');
@@ -138,6 +161,7 @@ function startVoiceRecognition(options) {
   voiceRetryCount = opts.retryCount || 0;
   voiceManualStop = false;
   voiceFinalHandled = false;
+  voiceLastError = '';
   voiceClearRetryTimer();
   voiceStarting = true;
   voiceSetStatus(voiceRetryCount ? '正在重新启动语音识别…' : '正在准备麦克风…');
@@ -179,11 +203,9 @@ function startVoiceRecognition(options) {
       voiceStarting = false;
       voiceSetListening(false);
       if (voiceManualStop || voiceFinalHandled) return;
-      if (event.error === 'aborted' && voiceRetryCount < 1) {
-        voiceRetryCount++;
-        voiceSetStatus('浏览器中断了识别，正在自动重试…');
-        voiceClearRetryTimer();
-        voiceRetryTimer = setTimeout(function () { startVoiceRecognition({ retryCount: voiceRetryCount }); }, 450);
+      voiceLastError = event.error || '';
+      if ((event.error === 'aborted' || event.error === 'network') && voiceRetryCount < 2) {
+        voiceScheduleRetry();
         return;
       }
       var map = {
@@ -198,8 +220,13 @@ function startVoiceRecognition(options) {
     recognition.onend = function () {
       voiceStarting = false;
       voiceSetListening(false);
-      if (!voiceManualStop && !voiceFinalHandled && voiceRetryCount >= 1) {
-        voiceSetStatus('语音服务未返回结果，请检查麦克风权限和网络后重试。', 'warn');
+      if (voiceManualStop || voiceFinalHandled || voiceRetryScheduled) return;
+      if (!voiceLastError && voiceRetryCount < 2) {
+        voiceScheduleRetry();
+        return;
+      }
+      if (voiceRetryCount >= 2) {
+        voiceFallbackToInput('语音服务多次中断。');
       }
     };
     try { recognition.start(); } catch (e) {
