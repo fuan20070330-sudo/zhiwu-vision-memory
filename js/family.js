@@ -4,6 +4,8 @@
    ========================================================= */
 var FAMILY_PENDING_KEY = 'zhiwu_family_pending_invite_v1';
 var FAMILY_BACKUP_KEY = 'zhiwu_family_personal_backup_v1';
+var familyRestorePromise = null;
+var familyRestoring = false;
 
 function familyConfigured() {
   return typeof Cloud !== 'undefined' && Cloud.isReady && Cloud.isReady();
@@ -64,6 +66,50 @@ function familyWithSession(fn) {
     return fn(sess);
   });
 }
+function familyInviteMatchesActive(code) {
+  var fam = familyActive();
+  return !!(fam && code && String(fam.inviteCode || '').toUpperCase() === String(code || '').toUpperCase());
+}
+function familyRestoreMembership() {
+  if (!familyConfigured() || !familyLoggedIn()) return Promise.resolve(null);
+  var current = familyActive();
+  if (current) return Promise.resolve(current);
+  if (familyRestorePromise) return familyRestorePromise;
+  familyRestoring = true;
+  familyRestorePromise = familyWithSession(function (sess) {
+    return familyRequest('family_members?select=family_id,role,email,joined_at&user_id=eq.' + encodeURIComponent(sess.user.id) + '&order=joined_at.asc&limit=1', { token: sess.token }).then(function (rows) {
+      if (!Array.isArray(rows) || !rows.length) return null;
+      var member = rows[0];
+      return familyRequest('families?select=id,name,invite_code&id=eq.' + encodeURIComponent(member.family_id) + '&limit=1', { token: sess.token }).then(function (families) {
+        if (!Array.isArray(families) || !families.length) return null;
+        var family = families[0];
+        var state = familySetState({ id: family.id, name: family.name, invite_code: family.invite_code, role: member.role }, sess);
+        return Cloud.syncNow(true, true).then(function () { return state; });
+      });
+    });
+  }).then(function (result) {
+    familyRestoring = false;
+    familyRestorePromise = null;
+    if (result) familyRememberInviteCode('');
+    return result;
+  }, function () {
+    familyRestoring = false;
+    familyRestorePromise = null;
+    return null;
+  });
+  return familyRestorePromise;
+}
+function familyBootstrap() {
+  if (!familyLoggedIn()) return;
+  if (familyActive()) {
+    familyRememberInviteCode('');
+    familyRefreshMembers(false);
+    return;
+  }
+  familyRestoreMembership().then(function () {
+    if (typeof render === 'function') render();
+  });
+}
 function familyRoleText(role) {
   if (role === 'owner') return '创建者';
   if (role === 'admin') return '管理员';
@@ -112,6 +158,10 @@ function familyCardHTML() {
     h += '<div class="family-actions"><button class="btn btn-primary" onclick="openAuthModal()">🔐 登录后使用</button><button class="btn btn-ghost" onclick="openJoinFamilyModal()">🔑 输入邀请码</button></div>';
     if (familyPendingInviteCode()) h += '<div class="family-pending">检测到家庭邀请码：' + esc(familyPendingInviteCode()) + '，登录后可加入。</div>';
     h += '</div>';
+    return h;
+  }
+  if (familyRestoring && !familyActive()) {
+    h += '<div class="family-empty"><div class="ic">🏠</div><div><b>正在恢复家庭空间…</b></div></div></div>';
     return h;
   }
   if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
@@ -334,16 +384,24 @@ function familyLeave() {
   }).then(function () { render(); }).catch(function (e) { toast(familyFriendlyError(e)); });
 }
 function familyAfterLogin() {
-  var code = familyPendingInviteCode();
-  if (code) {
+  familyRestoreMembership().then(function (restored) {
+    var code = familyPendingInviteCode();
+    if (!code) {
+      if (restored || familyActive()) familyRefreshMembers(false);
+      return;
+    }
+    if (familyInviteMatchesActive(code)) {
+      familyRememberInviteCode('');
+      toast('你已在该家庭空间');
+      if (typeof render === 'function') render();
+      return;
+    }
     if (typeof Membership !== 'undefined' && Membership.isPremium && !Membership.isPremium()) {
       setTimeout(function () { openPremiumPaywall('家庭共享空间', function () { openJoinFamilyModal(code); }); }, 350);
     } else {
       setTimeout(function () { openJoinFamilyModal(code); }, 350);
     }
-  } else if (familyActive()) {
-    familyRefreshMembers(false);
-  }
+  });
 }
 function familyCaptureInviteFromUrl() {
   try {
@@ -355,11 +413,25 @@ function familyCaptureInviteFromUrl() {
     var q = params.toString();
     history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + (location.hash || '#home'));
     if (typeof render === 'function') render();
-    if (familyLoggedIn()) setTimeout(function () { openJoinFamilyModal(code); }, 500);
-    else toast('已识别家庭邀请码，登录后可加入家庭空间');
+    if (familyLoggedIn()) {
+      familyRestoreMembership().then(function () {
+        if (familyInviteMatchesActive(code)) {
+          familyRememberInviteCode('');
+          toast('你已在该家庭空间');
+          if (typeof render === 'function') render();
+          return;
+        }
+        setTimeout(function () { openJoinFamilyModal(code); }, 300);
+      });
+    } else toast('已识别家庭邀请码，登录后可加入家庭空间');
   } catch (e) { /* ignore */ }
 }
+function familyBoot() {
+  familyCaptureInviteFromUrl();
+  setTimeout(familyBootstrap, 350);
+}
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', familyCaptureInviteFromUrl);
-  else setTimeout(familyCaptureInviteFromUrl, 0);
+  if (familyLoggedIn() && !familyActive()) familyRestoring = true;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', familyBoot);
+  else setTimeout(familyBoot, 0);
 }
