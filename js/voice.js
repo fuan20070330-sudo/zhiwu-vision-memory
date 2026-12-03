@@ -5,6 +5,10 @@
 var voiceRecognition = null;
 var voiceListening = false;
 var voiceFinalHandled = false;
+var voiceManualStop = false;
+var voiceStarting = false;
+var voiceRetryCount = 0;
+var voiceRetryTimer = null;
 
 function voiceSupported() {
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -99,65 +103,117 @@ function voiceSetListening(active) {
     btn.title = voiceListening ? '停止语音识别' : '语音添加、删除或查找物品';
   }
 }
-function stopVoiceRecognition() {
+function voiceClearRetryTimer() {
+  if (voiceRetryTimer) { clearTimeout(voiceRetryTimer); voiceRetryTimer = null; }
+}
+function stopVoiceRecognition(userInitiated) {
+  voiceManualStop = true;
+  voiceClearRetryTimer();
   if (voiceRecognition) {
-    try { voiceRecognition.stop(); } catch (e) { /* ignore */ }
+    try { voiceRecognition.abort(); } catch (e) { /* ignore */ }
+    voiceRecognition = null;
   }
   voiceSetListening(false);
+  if (userInitiated) voiceSetStatus('已停止聆听。');
 }
-function startVoiceRecognition() {
+function voiceEnsureMicrophone() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(true);
+  return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    stream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) { /* ignore */ } });
+    return true;
+  }).catch(function () {
+    voiceSetStatus('麦克风权限未开启或设备不可用，请在浏览器设置中允许麦克风。', 'warn');
+    toast('请允许浏览器使用麦克风');
+    return false;
+  });
+}
+function startVoiceRecognition(options) {
   if (!voiceSupported()) {
     voiceSetStatus('当前浏览器不支持语音识别，请使用 Chrome/Edge 或直接输入。', 'warn');
     toast('当前浏览器不支持语音识别');
     return;
   }
-  if (voiceListening) { stopVoiceRecognition(); return; }
-  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  voiceRecognition = new Recognition();
-  voiceRecognition.lang = 'zh-CN';
-  voiceRecognition.continuous = false;
-  voiceRecognition.interimResults = true;
-  voiceRecognition.maxAlternatives = 1;
+  if (voiceListening || voiceStarting) { stopVoiceRecognition(true); return; }
+  var opts = options || {};
+  voiceRetryCount = opts.retryCount || 0;
+  voiceManualStop = false;
   voiceFinalHandled = false;
-  voiceRecognition.onstart = function () {
-    voiceSetListening(true);
-    voiceSetStatus('正在听…可说：查找雨伞 / 添加雨伞放在玄关柜 / 删除雨伞');
-  };
-  voiceRecognition.onresult = function (event) {
-    var transcript = '';
-    var isFinal = false;
-    for (var i = event.resultIndex; i < event.results.length; i++) {
-      transcript += event.results[i][0].transcript;
-      if (event.results[i].isFinal) isFinal = true;
-    }
-    transcript = voiceNormalize(transcript);
-    if (transcript) voiceSetStatus('识别中：' + transcript);
-    if (isFinal && !voiceFinalHandled) {
-      voiceFinalHandled = true;
-      runVoiceCommand(transcript);
-    }
-  };
-  voiceRecognition.onerror = function (event) {
-    voiceSetListening(false);
-    var map = {
-      'not-allowed': '麦克风权限未开启，请在浏览器设置中允许麦克风。',
-      'no-speech': '没有听到语音，请靠近麦克风再试一次。',
-      'audio-capture': '没有找到可用麦克风。',
-      'network': '语音识别网络不可用，请稍后重试。',
-      'aborted': '语音识别已取消。'
+  voiceClearRetryTimer();
+  voiceStarting = true;
+  voiceSetStatus(voiceRetryCount ? '正在重新启动语音识别…' : '正在准备麦克风…');
+  voiceEnsureMicrophone().then(function (ok) {
+    if (!ok) { voiceStarting = false; return; }
+    var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var recognition = new Recognition();
+    voiceRecognition = recognition;
+    recognition.lang = 'zh-CN';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = function () {
+      voiceStarting = false;
+      voiceSetListening(true);
+      voiceSetStatus('正在听…可说：查找雨伞 / 添加雨伞放在玄关柜 / 删除雨伞');
     };
-    voiceSetStatus(map[event.error] || ('语音识别失败：' + event.error), 'warn');
-  };
-  voiceRecognition.onend = function () {
+    recognition.onresult = function (event) {
+      var transcript = '';
+      var isFinal = false;
+      for (var i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+        if (event.results[i].isFinal) isFinal = true;
+      }
+      transcript = voiceNormalize(transcript);
+      if (transcript) voiceSetStatus('识别中：' + transcript);
+      if (isFinal && !voiceFinalHandled) {
+        voiceFinalHandled = true;
+        voiceManualStop = true;
+        runVoiceCommand(transcript);
+        try { recognition.stop(); } catch (e) { /* ignore */ }
+        voiceSetListening(false);
+      }
+    };
+    recognition.onnomatch = function () {
+      voiceSetStatus('没有听清，请再说一次。', 'warn');
+    };
+    recognition.onerror = function (event) {
+      voiceStarting = false;
+      voiceSetListening(false);
+      if (voiceManualStop || voiceFinalHandled) return;
+      if (event.error === 'aborted' && voiceRetryCount < 1) {
+        voiceRetryCount++;
+        voiceSetStatus('浏览器中断了识别，正在自动重试…');
+        voiceClearRetryTimer();
+        voiceRetryTimer = setTimeout(function () { startVoiceRecognition({ retryCount: voiceRetryCount }); }, 450);
+        return;
+      }
+      var map = {
+        'not-allowed': '麦克风权限未开启，请在浏览器设置中允许麦克风。',
+        'no-speech': '没有听到语音，请靠近麦克风再试一次。',
+        'audio-capture': '没有找到可用麦克风。',
+        'network': '语音识别网络不可用，请检查网络后重试。',
+        'aborted': '语音识别被浏览器中断，请再点一次麦克风。'
+      };
+      voiceSetStatus(map[event.error] || ('语音识别失败：' + event.error), 'warn');
+    };
+    recognition.onend = function () {
+      voiceStarting = false;
+      voiceSetListening(false);
+      if (!voiceManualStop && !voiceFinalHandled && voiceRetryCount >= 1) {
+        voiceSetStatus('语音服务未返回结果，请检查麦克风权限和网络后重试。', 'warn');
+      }
+    };
+    try { recognition.start(); } catch (e) {
+      voiceStarting = false;
+      voiceSetListening(false);
+      voiceSetStatus('语音识别启动失败，请稍后重试。', 'warn');
+    }
+  }).catch(function () {
+    voiceStarting = false;
     voiceSetListening(false);
-  };
-  try { voiceRecognition.start(); } catch (e) {
-    voiceSetListening(false);
-    voiceSetStatus('语音识别启动失败，请稍后重试。', 'warn');
-  }
+  });
 }
 function toggleVoiceRecognition() {
-  if (voiceListening) stopVoiceRecognition();
+  if (voiceListening || voiceStarting) stopVoiceRecognition(true);
   else startVoiceRecognition();
 }
 function voiceRefreshStatus(text, tone) {
