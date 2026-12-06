@@ -53,9 +53,9 @@ npx supabase functions deploy voice-transcribe --project-ref ncjbczhjfitphqzxwoz
 在 Supabase Edge Function Secrets 中配置：
 
 ```text
-STT_BASE_URL=https://你的语音服务地址/v1
-STT_API_KEY=你的语音服务密钥
-STT_MODEL=glm-asr
+STT_BASE_URL=https://api.siliconflow.cn/v1
+STT_API_KEY=你的硅基流动 API Key
+STT_MODEL=FunAudioLLM/SenseVoiceSmall
 STT_LANGUAGE=zh
 ```
 
