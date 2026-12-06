@@ -55,7 +55,7 @@ npx supabase functions deploy voice-transcribe --project-ref ncjbczhjfitphqzxwoz
 ```text
 STT_BASE_URL=https://你的语音服务地址/v1
 STT_API_KEY=你的语音服务密钥
-STT_MODEL=whisper-1
+STT_MODEL=glm-asr
 STT_LANGUAGE=zh
 ```
 

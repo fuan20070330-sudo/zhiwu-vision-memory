@@ -2,7 +2,7 @@
 // 环境变量：
 //   STT_BASE_URL  OpenAI 兼容服务地址，例如 https://api.openai.com/v1
 //   STT_API_KEY   语音转写 API Key（服务端保存）
-//   STT_MODEL     默认 whisper-1
+//   STT_MODEL     默认 glm-asr
 //   STT_LANGUAGE  默认 zh
 // 未设置 STT_API_KEY 时会回退使用 AI_API_KEY。
 
@@ -12,6 +12,8 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 };
+
+const guestUsage: Record<string, { count: number; reset: number }> = {};
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -47,14 +49,28 @@ Deno.serve(async (req) => {
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
     const auth = req.headers.get('authorization') || '';
     const token = auth.replace(/^Bearer\s+/i, '').trim();
-    if (!token || token.startsWith('sb_publishable_')) {
-      return json({ ok: false, error: '请先登录后再使用语音识别' }, 401);
-    }
-    if (supabaseUrl) {
+    const apikey = (req.headers.get('apikey') || '').trim();
+    const clientKey = (req.headers.get('x-zhiwu-client') || '').trim();
+    const keyMatches = !!apikey && (!anonKey || apikey === anonKey);
+    const allowGuest = !!clientKey && keyMatches;
+    let verified = false;
+    if (token && !token.startsWith('sb_publishable_') && supabaseUrl) {
       const verify = await fetch(supabaseUrl + '/auth/v1/user', {
         headers: { apikey: anonKey || token, Authorization: 'Bearer ' + token },
       });
-      if (!verify.ok) return json({ ok: false, error: '登录已失效，请重新登录' }, 401);
+      verified = verify.ok;
+    }
+    if (!verified && !allowGuest) {
+      return json({ ok: false, error: '请先登录后再使用语音识别' }, 401);
+    }
+    if (!verified) {
+      const ip = (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+      const now = Date.now();
+      const bucket = guestUsage[ip] || { count: 0, reset: now + 3600000 };
+      if (now > bucket.reset) { bucket.count = 0; bucket.reset = now + 3600000; }
+      bucket.count += 1;
+      guestUsage[ip] = bucket;
+      if (bucket.count > 30) return json({ ok: false, error: '语音体验次数过多，请稍后再试或登录后使用' }, 429);
     }
 
     const body = await req.json();
@@ -65,7 +81,7 @@ Deno.serve(async (req) => {
     const { bytes, mimeType } = decodeAudio(String(dataUrl));
     const baseUrl = (Deno.env.get('STT_BASE_URL') || Deno.env.get('AI_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const apiKey = Deno.env.get('STT_API_KEY') || Deno.env.get('AI_API_KEY') || '';
-    const model = Deno.env.get('STT_MODEL') || 'whisper-1';
+    const model = Deno.env.get('STT_MODEL') || 'glm-asr';
     const language = Deno.env.get('STT_LANGUAGE') || 'zh';
     if (!apiKey) {
       return json({ ok: false, code: 'STT_NOT_CONFIGURED', error: '语音转写服务未配置 STT_API_KEY' }, 503);

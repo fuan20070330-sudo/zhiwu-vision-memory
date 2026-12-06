@@ -197,6 +197,7 @@ function voiceTranscribeBlob(blob) {
       var cfg = window.APP_CONFIG || {};
       var headers = { 'Content-Type': 'application/json', 'apikey': cfg.SUPABASE_ANON_KEY || '' };
       if (token) headers.Authorization = 'Bearer ' + token;
+      else headers['x-zhiwu-client'] = 'web';
       return fetch(endpoint, {
         method: 'POST',
         headers: headers,
