@@ -192,7 +192,9 @@ function voiceBlobToDataUrl(blob) {
 function voiceTranscribeBlob(blob) {
   var endpoint = voiceServerEndpoint();
   if (!endpoint) return Promise.reject(new Error('未配置语音转写服务'));
-  return voiceBlobToDataUrl(blob).then(function (audio) {
+  var safeType = String(blob.type || 'audio/webm').split(';')[0] || 'audio/webm';
+  var safeBlob = blob.type === safeType ? blob : new Blob([blob], { type: safeType });
+  return voiceBlobToDataUrl(safeBlob).then(function (audio) {
     return (window.Cloud && Cloud.validToken ? Cloud.validToken() : Promise.resolve('')).then(function (token) {
       var cfg = window.APP_CONFIG || {};
       var headers = { 'Content-Type': 'application/json', 'apikey': cfg.SUPABASE_ANON_KEY || '' };
@@ -488,7 +490,7 @@ function voiceDeleteItem(id) {
   toast('已删除：' + removed.name);
 }
 function voiceMemoryButtonHTML() {
-  return '<button class="voice-search-btn" id="voiceSearchBtn" type="button" aria-label="语音操作" aria-pressed="false" title="语音添加、删除或查找物品" onclick="toggleVoiceRecognition()"><span class="voice-mic-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"></path></svg></span></button>';
+  return '<button class="voice-search-btn" id="voiceSearchBtn" type="button" aria-label="打开视忆语音对话" aria-pressed="false" title="像聊天一样找、记、删物品" onclick="openVoiceChat()"><span class="voice-mic-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"></path></svg></span></button>';
 }
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('hashchange', function () {

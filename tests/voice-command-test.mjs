@@ -35,6 +35,6 @@ assert.equal(context.voiceInferCategory('纯牛奶'), '食品');
 assert.equal(context.voiceParseNumber('两'), 2);
 assert.equal(context.voiceParseNumber('十二'), 12);
 assert.ok(context.voiceMemoryButtonHTML().includes('voiceSearchBtn'));
-assert.ok(context.voiceMemoryButtonHTML().includes('toggleVoiceRecognition'));
+assert.ok(context.voiceMemoryButtonHTML().includes('openVoiceChat'));
 
 console.log('voice command tests: ok');

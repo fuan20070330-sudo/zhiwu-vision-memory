@@ -712,3 +712,141 @@ a { color: var(--brand-2); }
   .memory-searchbar .voice-search-btn { width: 42px; min-width: 42px; }
   .memory-searchbar button:not(.voice-search-btn) { min-width: 58px; padding: 0 10px; font-size: 12px; }
 }
+
+/* ---------- 视忆连续语音对话 ---------- */
+body.voice-chat-open { overflow: hidden; }
+.voice-chat-layer {
+  position: fixed; inset: 0; z-index: 160;
+  display: flex; align-items: flex-end; justify-content: center;
+  opacity: 0; pointer-events: none; transition: opacity .22s ease;
+}
+.voice-chat-layer.is-open { opacity: 1; pointer-events: auto; }
+.voice-chat-backdrop {
+  position: absolute; inset: 0;
+  background: rgba(36, 26, 21, .44);
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+}
+.voice-chat-panel {
+  position: relative; width: min(560px, 100%);
+  height: min(760px, calc(100dvh - 22px));
+  display: flex; flex-direction: column; overflow: hidden;
+  background:
+    radial-gradient(circle at 50% -12%, rgba(184, 91, 60, .14), transparent 38%),
+    #fffaf4;
+  border: 1px solid rgba(116, 75, 55, .14);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -18px 70px rgba(45, 29, 20, .24);
+  transform: translateY(24px) scale(.992);
+  transition: transform .25s cubic-bezier(.2,.8,.2,1);
+}
+.voice-chat-layer.is-open .voice-chat-panel { transform: translateY(0) scale(1); }
+.voice-chat-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 20px 12px; flex: 0 0 auto;
+}
+.voice-chat-identity { display: flex; align-items: center; gap: 10px; }
+.voice-chat-brandmark {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: 12px; background: #a33a25; color: #fff;
+  font: 700 17px/1 Georgia, "Songti SC", serif;
+  box-shadow: 0 7px 18px rgba(163, 58, 37, .2);
+}
+.voice-chat-identity b { display: block; color: var(--ink); font-size: 16px; letter-spacing: .02em; }
+.voice-chat-identity small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.voice-chat-close {
+  width: 38px; height: 38px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(116, 75, 55, .13); background: rgba(255,255,255,.72);
+  color: var(--secondary); font-size: 24px; line-height: 1;
+}
+.voice-chat-close:hover { background: #f4e9df; color: var(--ink); }
+.voice-chat-messages {
+  flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 10px 20px 18px; scroll-behavior: smooth;
+}
+.voice-chat-row { display: flex; align-items: flex-end; gap: 8px; animation: voiceBubbleIn .22s ease both; }
+.voice-chat-row.user { justify-content: flex-end; }
+.voice-chat-avatar {
+  flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 9px; background: #efe3d8; color: #8f513e; font-size: 11px; font-weight: 700;
+}
+.voice-chat-row.user .voice-chat-avatar { background: #a33a25; color: #fff; }
+.voice-chat-bubble {
+  max-width: 78%; padding: 11px 14px; border-radius: 16px 16px 16px 5px;
+  background: #f4ece4; color: #3c302a; font-size: 14px; line-height: 1.68;
+  box-shadow: inset 0 0 0 1px rgba(116, 75, 55, .05);
+}
+.voice-chat-row.user .voice-chat-bubble {
+  border-radius: 16px 16px 5px 16px; background: #a33a25; color: #fff;
+}
+.voice-chat-stage {
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: center;
+  padding: 6px 22px 14px;
+}
+.voice-chat-orb {
+  position: relative; width: 86px; height: 86px; padding: 0;
+  border: 0; border-radius: 50%; background: #a33a25; color: #fff;
+  display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 14px 34px rgba(163, 58, 37, .27);
+  transition: transform .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.voice-chat-orb:hover { transform: translateY(-1px) scale(1.02); }
+.voice-chat-orb:active { transform: scale(.97); }
+.voice-chat-mic { position: relative; z-index: 2; display: grid; place-items: center; width: 30px; height: 30px; }
+.voice-chat-mic svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.voice-chat-ring {
+  position: absolute; inset: -1px; border-radius: inherit;
+  border: 1px solid rgba(163, 58, 37, .38); opacity: 0;
+}
+.voice-chat-bars { position: relative; z-index: 2; display: none; align-items: center; gap: 4px; height: 28px; }
+.voice-chat-bars i { display: block; width: 4px; height: 10px; border-radius: 4px; background: #fff; animation: voiceBar 1s ease-in-out infinite; }
+.voice-chat-bars i:nth-child(2) { height: 19px; animation-delay: .13s; }
+.voice-chat-bars i:nth-child(3) { height: 13px; animation-delay: .26s; }
+.voice-chat-layer.is-listening .voice-chat-orb {
+  background: #ad442c;
+  box-shadow: 0 0 0 8px rgba(163, 58, 37, .09), 0 16px 36px rgba(163, 58, 37, .3);
+}
+.voice-chat-layer.is-listening .voice-chat-ring { animation: voiceChatRing 1.8s ease-out infinite; }
+.voice-chat-layer.is-listening .voice-chat-mic { display: none; }
+.voice-chat-layer.is-listening .voice-chat-bars { display: flex; }
+.voice-chat-layer.is-processing .voice-chat-orb { background: #8e6d5d; box-shadow: 0 12px 30px rgba(91, 67, 55, .25); }
+.voice-chat-layer.is-processing .voice-chat-orb::after {
+  content: ""; position: absolute; inset: 9px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.32); border-top-color: #fff; animation: voiceChatSpin .8s linear infinite;
+}
+.voice-chat-layer.is-speaking .voice-chat-orb { background: #7f684c; }
+.voice-chat-status { margin-top: 12px; color: var(--ink); font-size: 14px; font-weight: 650; text-align: center; }
+.voice-chat-hint { margin-top: 4px; color: var(--muted); font-size: 11px; text-align: center; }
+.voice-chat-compose {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(255, 250, 244, .92); border-top: 1px solid rgba(116, 75, 55, .09);
+}
+.voice-chat-compose input {
+  flex: 1; min-width: 0; height: 42px; padding: 0 14px;
+  border: 1px solid rgba(116, 75, 55, .13); border-radius: 14px;
+  background: #fff; color: var(--ink); font-size: 14px; outline: none;
+}
+.voice-chat-compose input:focus { border-color: rgba(163, 58, 37, .45); box-shadow: 0 0 0 3px rgba(163, 58, 37, .07); }
+.voice-chat-compose button {
+  height: 42px; min-width: 64px; padding: 0 16px; border: 0; border-radius: 14px;
+  background: #a33a25; color: #fff; font-size: 13px; font-weight: 650;
+}
+.voice-chat-compose button:hover { background: #8d301e; }
+@keyframes voiceBubbleIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes voiceBar { 0%,100% { transform: scaleY(.58); } 50% { transform: scaleY(1.25); } }
+@keyframes voiceChatRing { 0% { transform: scale(.92); opacity: .6; } 100% { transform: scale(1.45); opacity: 0; } }
+@keyframes voiceChatSpin { to { transform: rotate(360deg); } }
+@media (max-width: 560px) {
+  .voice-chat-panel { width: 100%; height: calc(100dvh - 8px); border-left: 0; border-right: 0; border-radius: 24px 24px 0 0; }
+  .voice-chat-head { padding: 14px 16px 8px; }
+  .voice-chat-messages { padding: 8px 16px 12px; }
+  .voice-chat-stage { padding: 2px 16px 10px; }
+  .voice-chat-orb { width: 78px; height: 78px; }
+  .voice-chat-bubble { max-width: 82%; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-chat-layer, .voice-chat-panel, .voice-chat-row { transition: none; animation: none; }
+  .voice-chat-bars i, .voice-chat-ring, .voice-chat-layer.is-processing .voice-chat-orb::after { animation: none; }
+}

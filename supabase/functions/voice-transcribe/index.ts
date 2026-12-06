@@ -1,10 +1,9 @@
 // 智物精管·视忆 — 语音转文字代理
 // 环境变量：
-//   STT_BASE_URL  OpenAI 兼容服务地址，例如 https://api.openai.com/v1
+//   STT_BASE_URL  OpenAI 兼容服务地址，例如 https://api.siliconflow.cn/v1
 //   STT_API_KEY   语音转写 API Key（服务端保存）
-//   STT_MODEL     默认 glm-asr
+//   STT_MODEL     默认 FunAudioLLM/SenseVoiceSmall
 //   STT_LANGUAGE  默认 zh
-// 未设置 STT_API_KEY 时会回退使用 AI_API_KEY。
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -23,8 +22,8 @@ function json(body: unknown, status = 200): Response {
 }
 
 function decodeAudio(dataUrl: string) {
-  const match = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
-  if (!match) throw new Error('音频格式不正确');
+  const match = String(dataUrl || '').match(/^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/);
+  if (!match || !String(match[2] || '').trim()) throw new Error('音频格式不正确');
   const mimeType = match[1] || 'audio/webm';
   const binary = atob(match[2]);
   const bytes = new Uint8Array(binary.length);
@@ -79,20 +78,16 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: '录音为空或文件过大（请控制在 8MB 内）' }, 400);
     }
     const { bytes, mimeType } = decodeAudio(String(dataUrl));
-    const baseUrl = (Deno.env.get('STT_BASE_URL') || Deno.env.get('AI_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
-    const apiKey = Deno.env.get('STT_API_KEY') || Deno.env.get('AI_API_KEY') || '';
-    const model = Deno.env.get('STT_MODEL') || 'glm-asr';
+    const baseUrl = (Deno.env.get('STT_BASE_URL') || 'https://api.siliconflow.cn/v1').replace(/\/+$/, '');
+    const apiKey = Deno.env.get('STT_API_KEY') || '';
+    const model = Deno.env.get('STT_MODEL') || 'FunAudioLLM/SenseVoiceSmall';
     const language = Deno.env.get('STT_LANGUAGE') || 'zh';
-    if (!apiKey) {
-      return json({ ok: false, code: 'STT_NOT_CONFIGURED', error: '语音转写服务未配置 STT_API_KEY' }, 503);
-    }
+    if (!apiKey) return json({ ok: false, code: 'STT_NOT_CONFIGURED', error: '语音转写服务未配置 STT_API_KEY' }, 503);
 
     const form = new FormData();
     form.append('file', new Blob([bytes], { type: mimeType }), 'voice.' + extensionFor(mimeType));
     form.append('model', model);
-    form.append('language', language);
-    form.append('response_format', 'json');
-    form.append('prompt', '家庭物品管理语音指令，例如：查找雨伞、添加牛奶放在冰箱、删除体温计。');
+    if (language) form.append('language', language);
 
     const response = await fetch(baseUrl + '/audio/transcriptions', {
       method: 'POST',
