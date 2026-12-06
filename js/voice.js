@@ -9,6 +9,12 @@ var voiceManualStop = false;
 var voiceStarting = false;
 var voiceRetryCount = 0;
 var voiceRetryTimer = null;
+var voiceMediaRecorder = null;
+var voiceRecordingStream = null;
+var voiceServerRecording = false;
+var voiceServerStarting = false;
+var voiceAudioChunks = [];
+var voiceRecordTimer = null;
 var voiceRetryScheduled = false;
 var voiceLastError = "";
 
@@ -155,7 +161,141 @@ function voiceFallbackToInput(message) {
     input.select();
   }
 }
-function startVoiceRecognition(options) {
+function voiceServerEndpoint() {
+  return String((window.APP_CONFIG && window.APP_CONFIG.VOICE_ENDPOINT) || '').trim();
+}
+function voiceStopRecordingStream() {
+  if (voiceRecordTimer) { clearTimeout(voiceRecordTimer); voiceRecordTimer = null; }
+  if (voiceRecordingStream) {
+    voiceRecordingStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) { /* ignore */ } });
+    voiceRecordingStream = null;
+  }
+  voiceMediaRecorder = null;
+  voiceAudioChunks = [];
+  voiceServerRecording = false;
+  voiceServerStarting = false;
+}
+function voicePickRecorderMime() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+  var list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  for (var i = 0; i < list.length; i++) if (MediaRecorder.isTypeSupported(list[i])) return list[i];
+  return '';
+}
+function voiceBlobToDataUrl(blob) {
+  return new Promise(function (resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function () { resolve(String(reader.result || '')); };
+    reader.onerror = function () { reject(new Error('录音读取失败')); };
+    reader.readAsDataURL(blob);
+  });
+}
+function voiceTranscribeBlob(blob) {
+  var endpoint = voiceServerEndpoint();
+  if (!endpoint) return Promise.reject(new Error('未配置语音转写服务'));
+  return voiceBlobToDataUrl(blob).then(function (audio) {
+    return (window.Cloud && Cloud.validToken ? Cloud.validToken() : Promise.resolve('')).then(function (token) {
+      var cfg = window.APP_CONFIG || {};
+      var headers = { 'Content-Type': 'application/json', 'apikey': cfg.SUPABASE_ANON_KEY || '' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      return fetch(endpoint, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({ audio: audio, mimeType: blob.type || 'audio/webm' })
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+          if (!res.ok || !data || data.ok === false) {
+            var err = new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+            err.status = res.status;
+            err.code = data && data.code;
+            throw err;
+          }
+          var transcript = String(data.text || '').trim();
+          if (!transcript) throw new Error('没有识别到语音内容');
+          return transcript;
+        });
+      });
+    });
+  });
+}
+function voiceStopServerRecording() {
+  if (!voiceServerRecording && !voiceServerStarting) return;
+  voiceServerStarting = false;
+  if (voiceRecordTimer) { clearTimeout(voiceRecordTimer); voiceRecordTimer = null; }
+  var recorder = voiceMediaRecorder;
+  if (recorder && recorder.state !== 'inactive') {
+    try { recorder.stop(); } catch (e) { voiceStopRecordingStream(); voiceSetListening(false); }
+  } else {
+    voiceStopRecordingStream();
+    voiceSetListening(false);
+  }
+}
+function voiceStartServerRecording() {
+  if (voiceServerRecording || voiceServerStarting) { voiceStopServerRecording(); return; }
+  if (!voiceServerEndpoint()) {
+    voiceFallbackToInput('未配置后端语音转写服务。');
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    voiceFallbackToInput('当前浏览器不支持录音上传。');
+    return;
+  }
+  voiceServerStarting = true;
+  voiceSetStatus('正在请求麦克风…');
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    voiceRecordingStream = stream;
+    voiceAudioChunks = [];
+    var mimeType = voicePickRecorderMime();
+    var recorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+    voiceMediaRecorder = recorder;
+    recorder.ondataavailable = function (event) {
+      if (event.data && event.data.size > 0) voiceAudioChunks.push(event.data);
+    };
+    recorder.onerror = function () {
+      voiceStopRecordingStream();
+      voiceSetListening(false);
+      voiceFallbackToInput('录音失败，请检查麦克风权限。');
+    };
+    recorder.onstop = function () {
+      var chunks = voiceAudioChunks.slice();
+      var type = recorder.mimeType || mimeType || 'audio/webm';
+      voiceStopRecordingStream();
+      voiceSetListening(false);
+      if (!chunks.length) {
+        voiceFallbackToInput('没有录到声音。');
+        return;
+      }
+      var blob = new Blob(chunks, { type: type });
+      if (blob.size < 500) {
+        voiceFallbackToInput('录音太短，请重新尝试。');
+        return;
+      }
+      voiceSetStatus('正在转写语音…');
+      voiceTranscribeBlob(blob).then(function (text) {
+        voiceSetStatus('识别到：' + text);
+        runVoiceCommand(text);
+      }).catch(function (error) {
+        var message = String((error && error.message) || '语音转写失败');
+        voiceFallbackToInput('语音转写失败：' + message);
+      });
+    };
+    recorder.start();
+    voiceServerStarting = false;
+    voiceServerRecording = true;
+    voiceSetListening(true);
+    voiceSetStatus('正在录音…说完后再次点击麦克风停止');
+    voiceRecordTimer = setTimeout(function () { if (voiceServerRecording) voiceStopServerRecording(); }, 15000);
+  }).catch(function () {
+    voiceStopRecordingStream();
+    voiceSetListening(false);
+    voiceFallbackToInput('麦克风权限未开启或设备不可用。');
+  });
+}function startVoiceRecognition(options) {
+  if (voiceIsMobile() && voiceServerEndpoint() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined') {
+    voiceStartServerRecording();
+    return;
+  }
   if (!voiceSupported()) {
     voiceFallbackToInput('当前浏览器不支持网页语音识别。');
     return;
@@ -255,6 +395,7 @@ function startVoiceRecognition(options) {
   }
 }
 function toggleVoiceRecognition() {
+  if (voiceServerRecording || voiceServerStarting) { voiceStopServerRecording(); return; }
   if (voiceListening || voiceStarting) stopVoiceRecognition(true);
   else startVoiceRecognition();
 }

@@ -1,6 +1,6 @@
 # 智物精管·视忆
 
-> 面向家庭场景的多模态视觉记忆与主动服务智能体（v0.7 语音操作版）
+> 面向家庭场景的多模态视觉记忆与主动服务智能体（v0.8 云端语音版）
 
 本仓库由原项目 **智物精管** 独立复制而来，原项目保持原样。当前版本完整保留原项目的拍照识别、物品管理、保质期提醒、饮食记录与云同步能力，已加入**语音物品操作**、**会员权益体系**、**家庭空间与成员协作**、**家庭视觉记忆图谱**、**临期食谱与营养建议**、**PWA 到期通知**、**系统日历提醒**和**批量删除**。
 
@@ -32,6 +32,34 @@
 | 家庭空间 | 创建家庭、邀请码加入、成员管理、共享物品/保质期/饮食/视忆数据、跨设备实时同步 |
 | 云端 | Supabase 账号登录、云备份、多端同步、WebSocket 实时更新 |
 | AI | 物品、保质期、饮食三类识别接口与演示数据回退 |
+
+## v0.8 已落地：手机端云端语音转写
+
+手机端优先使用 **MediaRecorder 录音 → Supabase Edge Function → 语音转文字 → 执行命令**，不再依赖手机浏览器是否支持 Web Speech。
+
+- 前端语音接口：`js/voice.js`
+- 后端转写函数：`supabase/functions/voice-transcribe/index.ts`
+- 转写成功后支持查找、添加、删除物品
+- 后端未部署或调用失败时自动回退到手机键盘麦克风
+- 用户可直接在输入框使用键盘听写完整口令，按回车执行
+
+### 部署语音函数
+
+```powershell
+npx supabase login
+npx supabase functions deploy voice-transcribe --project-ref ncjbczhjfitphqzxwozj
+```
+
+在 Supabase Edge Function Secrets 中配置：
+
+```text
+STT_BASE_URL=https://你的语音服务地址/v1
+STT_API_KEY=你的语音服务密钥
+STT_MODEL=whisper-1
+STT_LANGUAGE=zh
+```
+
+如果现有 AI 服务商支持 OpenAI 兼容的 `/audio/transcriptions`，可以只设置 `STT_BASE_URL` 和 `STT_MODEL`，函数会复用 `AI_API_KEY`。
 
 ## v0.7 已落地：视忆语音操作
 
@@ -115,6 +143,7 @@ python -m http.server 8080
 ├─ js/app.js                  存储、路由、物品库、保质期
 ├─ js/memory.js               家庭视觉记忆图谱与自然语言检索
 ├─ js/voice.js                视忆语音查找、添加与删除
+├─ supabase/functions/voice-transcribe/  云端语音转写
 ├─ js/advisor.js              临期食谱、药品提示与蛋白质建议
 ├─ js/family.js               家庭空间、邀请码与成员管理
 ├─ js/membership.js           会员状态、权益门禁与激活码

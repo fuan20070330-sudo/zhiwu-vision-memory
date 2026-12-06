@@ -10,6 +10,8 @@ window.APP_CONFIG = {
   SUPABASE_URL: 'https://ncjbczhjfitphqzxwozj.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_zCIELwLQ4-eXyBUk8dqkcQ_wx-RoQUS',
   // 可选：Cloudflare Worker 的地址（填了就优先用它做 AI 代理；留空则用 Supabase Edge Function）
-  AI_ENDPOINT: ''
+  AI_ENDPOINT: '',
+  // 手机录音转文字服务（Supabase Edge Function）
+  VOICE_ENDPOINT: 'https://ncjbczhjfitphqzxwozj.supabase.co/functions/v1/voice-transcribe'
 };
 
