@@ -37,6 +37,7 @@ const context = vm.createContext({
   document: { getElementById: () => null, addEventListener: () => {} },
   navigator: { mediaDevices: { getUserMedia: async () => { micRequests++; return fakeStream; } } },
   MediaRecorder: FakeMediaRecorder,
+  Blob,
   requestAnimationFrame: () => 1,
   cancelAnimationFrame: () => {},
   DB,
@@ -75,6 +76,16 @@ context.voiceChatProcessText('添加两瓶酸奶放在冰箱');
 assert.ok(DB.items.some(item => item.name === '酸奶' && item.location === '冰箱' && item.count === 2));
 context.voiceChatProcessText('把牛奶移到厨房');
 assert.equal(created.location, '厨房');
+
+const bread = context.voiceChatCreateItem('面包', '储物柜', 1);
+context.voiceChatProcessText('把面包移到厨房，再添加两瓶豆浆放在冰箱');
+assert.equal(bread.location, '厨房');
+assert.ok(DB.items.some(item => item.name === '豆浆' && item.location === '冰箱' && item.count === 2));
+
+context.voiceChatState.pcmChunks = [new Float32Array([0, 0.1, -0.1, 0])];
+context.voiceChatState.pcmSampleRate = 16000;
+const wav = context.voiceChatEncodeWav();
+assert.ok(wav && wav.size > 44);
 
 context.voiceChatState.lastTargetItemId = 'cable';
 assert.equal(context.voiceChatResolveFollowUp('它在哪里'), true);

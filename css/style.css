@@ -850,3 +850,19 @@ body.voice-chat-open { overflow: hidden; }
   .voice-chat-layer, .voice-chat-panel, .voice-chat-row { transition: none; animation: none; }
   .voice-chat-bars i, .voice-chat-ring, .voice-chat-layer.is-processing .voice-chat-orb::after { animation: none; }
 }
+
+/* 流式字幕 */
+.voice-chat-live-transcript {
+  display: none; width: 100%; min-height: 34px; margin-top: 7px;
+  padding: 7px 12px; border-radius: 11px;
+  background: rgba(163, 58, 37, .065); color: #6e4d40;
+  font-size: 13px; line-height: 1.55; text-align: left;
+  box-shadow: inset 0 0 0 1px rgba(163, 58, 37, .08);
+}
+.voice-chat-live-transcript.has-text { display: block; }
+.voice-chat-live-transcript.has-text::after {
+  content: ""; display: inline-block; width: 2px; height: 13px; margin-left: 3px;
+  vertical-align: -2px; background: #a33a25; animation: voiceChatCaret .8s steps(1) infinite;
+}
+@keyframes voiceChatCaret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .voice-chat-live-transcript.has-text::after { animation: none; } }
