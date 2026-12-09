@@ -14,13 +14,20 @@ var voiceChatState = {
   audioContext: null,
   analyser: null,
   monitorFrame: null,
+  bargeFrame: null,
+  noiseFloor: 0.01,
+  loudFrames: 0,
+  bargeLoudSince: 0,
+  bargeBlockUntil: 0,
   startedAt: 0,
   lastVoiceAt: 0,
   heardVoice: false,
   pending: null,
   lastQuery: '',
   lastReply: '',
-  lastError: ''
+  lastError: '',
+  lastSearchItems: [],
+  lastTargetItemId: ''
 };
 
 function voiceChatLayer() {
@@ -43,8 +50,10 @@ function voiceChatSetStatus(text, mode) {
   if (status) status.textContent = text || '轻点麦克风，我们继续聊';
   if (hint) {
     hint.textContent = mode === 'listening'
-      ? '说完停顿一下，我会自动识别'
-      : (mode === 'processing' ? '正在把语音变成文字…' : '不用反复点停止，像聊天一样说就行');
+      ? '说完停顿一下，我会自动识别；也可以直接开口打断播报'
+      : (mode === 'processing'
+        ? '正在把语音变成文字…'
+        : (mode === 'speaking' ? '直接说话可打断播报' : '不用反复点停止，像聊天一样说就行'));
   }
   layer.classList.toggle('is-listening', mode === 'listening');
   layer.classList.toggle('is-processing', mode === 'processing');
@@ -116,6 +125,10 @@ function voiceChatDetachAudio() {
     try { cancelAnimationFrame(voiceChatState.monitorFrame); } catch (e) { /* ignore */ }
     voiceChatState.monitorFrame = null;
   }
+  if (voiceChatState.bargeFrame) {
+    try { cancelAnimationFrame(voiceChatState.bargeFrame); } catch (e) { /* ignore */ }
+    voiceChatState.bargeFrame = null;
+  }
   if (voiceChatState.stream) {
     voiceChatState.stream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) { /* ignore */ } });
     voiceChatState.stream = null;
@@ -126,13 +139,21 @@ function voiceChatDetachAudio() {
   }
   voiceChatState.analyser = null;
   voiceChatState.recorder = null;
+  voiceChatState.chunks = [];
+  voiceChatState.loudFrames = 0;
+  voiceChatState.bargeLoudSince = 0;
 }
 
 function voiceChatStopSpeaking() {
+  if (voiceChatState.bargeFrame) {
+    try { cancelAnimationFrame(voiceChatState.bargeFrame); } catch (e) { /* ignore */ }
+    voiceChatState.bargeFrame = null;
+  }
   if (window.speechSynthesis) {
     try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   }
   voiceChatState.speaking = false;
+  voiceChatState.bargeLoudSince = 0;
 }
 
 function voiceChatSpeak(text, done) {
@@ -148,6 +169,8 @@ function voiceChatSpeak(text, done) {
   var Utterance = window.SpeechSynthesisUtterance;
   if (!synth || !Utterance) { finish(); return; }
   voiceChatState.speaking = true;
+  voiceChatState.bargeLoudSince = 0;
+  voiceChatState.bargeBlockUntil = Date.now() + 520;
   voiceChatSetStatus('我在回答你', 'speaking');
   try { synth.cancel(); } catch (e) { /* ignore */ }
   var utter = new Utterance(String(text));
@@ -157,6 +180,7 @@ function voiceChatSpeak(text, done) {
   utter.onend = finish;
   utter.onerror = finish;
   try { synth.speak(utter); } catch (e) { finish(); return; }
+  voiceChatMonitorBargeIn();
   setTimeout(finish, Math.min(15000, 2800 + String(text).length * 150));
 }
 
@@ -179,7 +203,7 @@ function voiceChatReply(text, options) {
 }
 
 function voiceChatSetupAnalyser(stream) {
-  if (voiceChatState.audioContext) return;
+  if (voiceChatState.audioContext && voiceChatState.analyser) return;
   var AudioCtor = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtor) return;
   try {
@@ -187,7 +211,7 @@ function voiceChatSetupAnalyser(stream) {
     var source = ctx.createMediaStreamSource(stream);
     var analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.75;
+    analyser.smoothingTimeConstant = 0.72;
     source.connect(analyser);
     voiceChatState.audioContext = ctx;
     voiceChatState.analyser = analyser;
@@ -198,38 +222,126 @@ function voiceChatSetupAnalyser(stream) {
   }
 }
 
+function voiceChatRms(data) {
+  var sum = 0;
+  for (var i = 0; i < data.length; i++) {
+    var v = (data[i] - 128) / 128;
+    sum += v * v;
+  }
+  return Math.sqrt(sum / data.length);
+}
+
+function voiceChatSpeechThreshold() {
+  return Math.max(0.016, Math.min(0.045, voiceChatState.noiseFloor * 1.9 + 0.006));
+}
+
 function voiceChatMonitorVoice() {
   if (!voiceChatState.listening || !voiceChatState.analyser) return;
   var data = new Uint8Array(voiceChatState.analyser.fftSize);
   function tick() {
     if (!voiceChatState.listening || !voiceChatState.analyser) return;
     voiceChatState.analyser.getByteTimeDomainData(data);
-    var sum = 0;
-    for (var i = 0; i < data.length; i++) {
-      var v = (data[i] - 128) / 128;
-      sum += v * v;
-    }
-    var rms = Math.sqrt(sum / data.length);
+    var rms = voiceChatRms(data);
     var now = Date.now();
-    if (rms > 0.018) {
-      voiceChatState.heardVoice = true;
-      voiceChatState.lastVoiceAt = now;
+    var elapsed = now - voiceChatState.startedAt;
+    var threshold = voiceChatSpeechThreshold();
+    if (!voiceChatState.heardVoice) {
+      voiceChatState.noiseFloor = voiceChatState.noiseFloor * 0.9 + Math.min(rms, 0.03) * 0.1;
+    }
+    if (rms > threshold) {
+      voiceChatState.loudFrames += 1;
+      if (voiceChatState.loudFrames >= 3) {
+        voiceChatState.heardVoice = true;
+        voiceChatState.lastVoiceAt = now;
+      }
+    } else if (voiceChatState.loudFrames > 0) {
+      voiceChatState.loudFrames -= 1;
     }
     if (voiceChatState.heardVoice && now - voiceChatState.lastVoiceAt > 900) {
       voiceChatStopListening(false);
       return;
     }
-    if (!voiceChatState.heardVoice && now - voiceChatState.startedAt > 7000) {
+    if (!voiceChatState.heardVoice && elapsed > 7000) {
       voiceChatStopListening(false);
       return;
     }
-    if (now - voiceChatState.startedAt > 22000) {
+    if (elapsed > 22000) {
       voiceChatStopListening(false);
       return;
     }
     voiceChatState.monitorFrame = requestAnimationFrame(tick);
   }
   voiceChatState.monitorFrame = requestAnimationFrame(tick);
+}
+
+function voiceChatMonitorBargeIn() {
+  if (!voiceChatState.speaking || !voiceChatState.analyser) return;
+  if (voiceChatState.bargeFrame) {
+    try { cancelAnimationFrame(voiceChatState.bargeFrame); } catch (e) { /* ignore */ }
+  }
+  var data = new Uint8Array(voiceChatState.analyser.fftSize);
+  function tick() {
+    if (!voiceChatState.speaking || !voiceChatState.analyser || !voiceChatState.active) {
+      voiceChatState.bargeFrame = null;
+      return;
+    }
+    voiceChatState.analyser.getByteTimeDomainData(data);
+    var rms = voiceChatRms(data);
+    var now = Date.now();
+    var threshold = Math.max(0.035, Math.min(0.065, voiceChatState.noiseFloor * 3.4 + 0.012));
+    if (now >= voiceChatState.bargeBlockUntil && rms > threshold) {
+      if (!voiceChatState.bargeLoudSince) voiceChatState.bargeLoudSince = now;
+      if (now - voiceChatState.bargeLoudSince > 140) {
+        voiceChatState.bargeLoudSince = 0;
+        voiceChatStopSpeaking();
+        voiceChatSetStatus('我在听，请直接说…', 'listening');
+        voiceChatBeginListening();
+        return;
+      }
+    } else {
+      voiceChatState.bargeLoudSince = 0;
+    }
+    voiceChatState.bargeFrame = requestAnimationFrame(tick);
+  }
+  voiceChatState.bargeFrame = requestAnimationFrame(tick);
+}
+
+function voiceChatStreamLive() {
+  if (!voiceChatState.stream) return false;
+  var tracks = voiceChatState.stream.getTracks ? voiceChatState.stream.getTracks() : [];
+  return tracks.some(function (track) { return track.readyState === 'live'; });
+}
+
+function voiceChatStartRecorder(stream) {
+  voiceChatSetupAnalyser(stream);
+  var mimeType = typeof voicePickRecorderMime === 'function' ? voicePickRecorderMime() : '';
+  var recorder;
+  try { recorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream); }
+  catch (e) {
+    voiceChatAddBubble('assistant', '麦克风没有准备好，请检查权限后再试一次。');
+    voiceChatSetStatus('轻点麦克风重试', 'idle');
+    return;
+  }
+  voiceChatState.recorder = recorder;
+  voiceChatState.chunks = [];
+  voiceChatState.heardVoice = false;
+  voiceChatState.loudFrames = 0;
+  voiceChatState.lastVoiceAt = 0;
+  recorder.ondataavailable = function (event) {
+    if (event.data && event.data.size > 0) voiceChatState.chunks.push(event.data);
+  };
+  recorder.onerror = function () {
+    voiceChatState.listening = false;
+    voiceChatState.recorder = null;
+    voiceChatAddBubble('assistant', '录音中断了，请轻点麦克风重新说。');
+    voiceChatSetStatus('轻点麦克风重试', 'idle');
+  };
+  recorder.onstop = voiceChatFinishRecording;
+  try { recorder.start(200); }
+  catch (e) { recorder.start(); }
+  voiceChatState.listening = true;
+  voiceChatState.startedAt = Date.now();
+  voiceChatMonitorVoice();
 }
 
 function voiceChatBeginListening() {
@@ -243,9 +355,12 @@ function voiceChatBeginListening() {
     return;
   }
   voiceChatState.discardRecording = false;
-  voiceChatState.chunks = [];
-  voiceChatState.heardVoice = false;
   voiceChatSetStatus('我在听，请直接说…', 'listening');
+  if (voiceChatStreamLive()) {
+    voiceChatStartRecorder(voiceChatState.stream);
+    return;
+  }
+  voiceChatDetachAudio();
   navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   }).then(function (stream) {
@@ -254,33 +369,7 @@ function voiceChatBeginListening() {
       return;
     }
     voiceChatState.stream = stream;
-    var mimeType = typeof voicePickRecorderMime === 'function' ? voicePickRecorderMime() : '';
-    var recorder;
-    try { recorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream); }
-    catch (e) {
-      voiceChatDetachAudio();
-      voiceChatAddBubble('assistant', '麦克风没有准备好，请检查权限后再试一次。');
-      voiceChatSetStatus('轻点麦克风重试', 'idle');
-      return;
-    }
-    voiceChatState.recorder = recorder;
-    recorder.ondataavailable = function (event) {
-      if (event.data && event.data.size > 0) voiceChatState.chunks.push(event.data);
-    };
-    recorder.onerror = function () {
-      voiceChatState.listening = false;
-      voiceChatDetachAudio();
-      voiceChatAddBubble('assistant', '录音中断了，请轻点麦克风重新说。');
-      voiceChatSetStatus('轻点麦克风重试', 'idle');
-    };
-    recorder.onstop = voiceChatFinishRecording;
-    try { recorder.start(200); }
-    catch (e) { recorder.start(); }
-    voiceChatState.listening = true;
-    voiceChatState.startedAt = Date.now();
-    voiceChatState.lastVoiceAt = 0;
-    voiceChatSetupAnalyser(stream);
-    voiceChatMonitorVoice();
+    voiceChatStartRecorder(stream);
   }).catch(function (error) {
     voiceChatDetachAudio();
     var denied = error && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError');
@@ -311,8 +400,10 @@ function voiceChatFinishRecording() {
   var baseType = String(rawType).split(';')[0] || 'audio/webm';
   var heard = voiceChatState.heardVoice;
   var discarded = voiceChatState.discardRecording;
-  voiceChatDetachAudio();
+  voiceChatState.listening = false;
+  voiceChatState.recorder = null;
   voiceChatState.chunks = [];
+  voiceChatState.loudFrames = 0;
   if (discarded || !voiceChatState.active) return;
   if (!chunks.length || !heard) {
     voiceChatAddBubble('assistant', '刚才没有听到声音。你直接说就行，我会自动识别。');
@@ -364,6 +455,9 @@ function openVoiceChat() {
   voiceChatState.active = true;
   voiceChatState.pending = null;
   voiceChatState.processing = false;
+  voiceChatState.lastSearchItems = [];
+  voiceChatState.lastTargetItemId = '';
+  voiceChatState.noiseFloor = 0.01;
   var box = document.getElementById('voiceChatMessages');
   if (box) box.innerHTML = '';
   voiceChatAddBubble('assistant', '你好，我是视忆。找东西、记东西、删东西，直接说就行。');
@@ -408,6 +502,8 @@ function voiceChatCreateItem(name, location, count) {
   recordMemoryEvent(item, 'created', '通过语音对话添加');
   saveDB();
   if (typeof renderMemory === 'function') renderMemory();
+  voiceChatState.lastTargetItemId = item.id;
+  voiceChatState.lastSearchItems = [item];
   return item;
 }
 
@@ -425,19 +521,118 @@ function voiceChatFindItems(query) {
 function voiceChatDeleteItem(item) {
   recordMemoryEvent(item, 'deleted', '通过语音对话删除');
   DB.items = DB.items.filter(function (x) { return x.id !== item.id; });
+  voiceChatState.lastSearchItems = voiceChatState.lastSearchItems.filter(function (x) { return x.id !== item.id; });
+  if (voiceChatState.lastTargetItemId === item.id) {
+    voiceChatState.lastTargetItemId = voiceChatState.lastSearchItems[0] ? voiceChatState.lastSearchItems[0].id : '';
+  }
   saveDB();
   if (typeof renderMemory === 'function') renderMemory();
 }
 
 function voiceChatSearchReply(query) {
   var parsed = runMemorySearch(query);
+  voiceChatState.lastSearchItems = parsed.results.map(function (result) { return result.item; });
   if (!parsed.results.length) return '我没有找到“' + query + '”。你可以换个名称，或者先告诉我它放在哪里。';
   var first = parsed.results[0].item;
+  voiceChatState.lastTargetItemId = first.id;
   if (parsed.results.length === 1) {
     return first.name + '在' + (first.location || '一个还没有记录的位置') + '。';
   }
   var more = parsed.results.slice(1, 3).map(function (r) { return r.item.name; }).join('、');
   return '找到 ' + parsed.results.length + ' 条相关记忆。' + first.name + '在' + (first.location || '未记录位置') + (more ? '，另外还有' + more : '') + '。';
+}
+
+function voiceChatCurrentTargetItem() {
+  if (!voiceChatState.lastTargetItemId) return null;
+  var items = activeItems();
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].id === voiceChatState.lastTargetItemId) return items[i];
+  }
+  return null;
+}
+
+function voiceChatItemLocationReply(item) {
+  voiceChatState.lastTargetItemId = item.id;
+  return item.name + '在' + (item.location || '一个还没有记录的位置') + '。';
+}
+
+function voiceChatItemExpiryReply(item) {
+  voiceChatState.lastTargetItemId = item.id;
+  if (!item.expireDate || typeof daysUntil !== 'function') return item.name + '还没有记录保质期。';
+  var days = daysUntil(item.expireDate);
+  if (days === null) return item.name + '还没有记录保质期。';
+  if (days < 0) return item.name + '已经过期 ' + Math.abs(days) + ' 天，请不要再使用。';
+  if (days === 0) return item.name + '今天到期，建议尽快处理。';
+  return item.name + '还有 ' + days + ' 天到期。';
+}
+
+function voiceChatMoveItem(item, location) {
+  item.location = location || '未设置位置';
+  if (typeof recordMemoryEvent === 'function') recordMemoryEvent(item, 'moved', '通过语音对话移动到' + item.location, item.location);
+  saveDB();
+  if (typeof renderMemory === 'function') renderMemory();
+  voiceChatState.lastTargetItemId = item.id;
+  voiceChatState.lastSearchItems = [item];
+  return item;
+}
+
+function voiceChatResolveFollowUp(text) {
+  var norm = voiceNormalize(text);
+  var move = /^(添加|新增|增加|记录|加|删除|删掉|移除|去掉)/.test(norm) ? null : norm.match(/^(?:我)?(?:把)?(.+?)(?:移到|移动到|挪到|改放到|放到|放进|放入|放在)(.+)$/);
+  if (move) {
+    var moveQuery = move[1].replace(/^把/, '').trim();
+    var moveLocation = voiceChatLocationText(move[2]).replace(/[吧呢啊]$/,'');
+    var moveItems = voiceChatFindItems(moveQuery);
+    if (!moveItems.length) {
+      voiceChatReply('我没有找到要移动的“' + moveQuery + '”。');
+      return true;
+    }
+    if (moveItems.length > 1) {
+      voiceChatReply('找到多件相关物品，请说清楚要移动哪一件，例如“把雨伞放到门口”。');
+      return true;
+    }
+    var moved = voiceChatMoveItem(moveItems[0], moveLocation);
+    voiceChatReply('已经把' + moved.name + '移到' + moved.location + '。');
+    return true;
+  }
+
+  var expiry = norm.match(/^(?:那)?(.+?)(?:还有几天到期|还有几天过期|多久到期|什么时候过期|保质期还有多久)$/);
+  if (expiry) {
+    var expiryQuery = expiry[1].replace(/^把/, '').trim();
+    var expiryItem = /^(它|这个|那个)$/.test(expiryQuery) ? voiceChatCurrentTargetItem() : (voiceChatFindItems(expiryQuery)[0] || null);
+    if (expiryItem) {
+      voiceChatReply(voiceChatItemExpiryReply(expiryItem));
+      return true;
+    }
+  }
+
+  if (/^(它|这个|那个)(?:呢|在哪里|在哪儿|放哪里|放哪儿|在哪|放哪)?$/.test(norm)) {
+    var target = voiceChatCurrentTargetItem();
+    if (target) {
+      voiceChatReply(voiceChatItemLocationReply(target));
+    } else {
+      voiceChatReply('你说的是哪件物品？告诉我名称，比如“雨伞”。');
+    }
+    return true;
+  }
+
+  var locate = norm.match(/^(?:那|那么)?(.+?)(?:呢|在哪里|在哪儿|放在哪里|放在哪儿|放哪里|放哪儿|在哪|放哪)$/);
+  if (locate) {
+    var ref = locate[1].replace(/^把/, '').trim();
+    var located = /^(它|这个|那个)$/.test(ref) ? (voiceChatCurrentTargetItem() ? [voiceChatCurrentTargetItem()] : []) : voiceChatFindItems(ref);
+    if (located.length) {
+      voiceChatState.lastTargetItemId = located[0].id;
+      voiceChatState.lastSearchItems = located;
+      if (located.length === 1) {
+        voiceChatReply(voiceChatItemLocationReply(located[0]));
+      } else {
+        var locs = located.slice(0, 3).map(function (item) { return item.name + '在' + (item.location || '未记录位置'); }).join('、');
+        voiceChatReply('找到 ' + located.length + ' 件相关的：' + locs + '。');
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 function voiceChatResolvePending(text) {
@@ -492,6 +687,7 @@ function voiceChatProcessText(raw) {
     return;
   }
   if (voiceChatResolvePending(text)) return;
+  if (voiceChatResolveFollowUp(text)) return;
   if (/^(你好|嗨|在吗|早上好|晚上好)/.test(text)) {
     voiceChatReply('我在。想找东西、记物品，或者删除物品，直接告诉我就行。');
     return;

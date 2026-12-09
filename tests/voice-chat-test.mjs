@@ -11,10 +11,34 @@ const DB = {
   ],
   memoryEvents: []
 };
+let micRequests = 0;
+const fakeTrack = { readyState: 'live', stop: () => { fakeTrack.readyState = 'ended'; } };
+const fakeStream = { getTracks: () => [fakeTrack] };
+class FakeMediaRecorder {
+  constructor(stream, options) {
+    this.stream = stream;
+    this.mimeType = options && options.mimeType || 'audio/webm';
+    this.state = 'inactive';
+  }
+  start() { this.state = 'recording'; }
+  stop() { this.state = 'inactive'; if (this.onstop) this.onstop(); }
+}
+class FakeAudioContext {
+  constructor() { this.state = 'running'; }
+  createMediaStreamSource() { return { connect: () => {} }; }
+  createAnalyser() {
+    return { fftSize: 1024, smoothingTimeConstant: 0, getByteTimeDomainData: () => {} };
+  }
+  close() { this.state = 'closed'; }
+  resume() { this.state = 'running'; return Promise.resolve(); }
+}
 const context = vm.createContext({
-  window: { addEventListener: () => {} },
+  window: { addEventListener: () => {}, AudioContext: FakeAudioContext },
   document: { getElementById: () => null, addEventListener: () => {} },
-  navigator: {},
+  navigator: { mediaDevices: { getUserMedia: async () => { micRequests++; return fakeStream; } } },
+  MediaRecorder: FakeMediaRecorder,
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
   DB,
   uid: () => 'new-item',
   todayISO: () => '2026-12-06',
@@ -26,6 +50,7 @@ const context = vm.createContext({
       .map(item => ({ item, score: 1, direct: 1, hits: ['名称'], last: null }))
   }),
   renderMemory: () => {},
+  daysUntil: () => 2,
   toast: () => {},
   setTimeout: () => 1,
   clearTimeout: () => {},
@@ -41,8 +66,24 @@ const created = context.voiceChatCreateItem('牛奶', '冰箱', 2);
 assert.equal(created.name, '牛奶');
 assert.equal(created.location, '冰箱');
 assert.equal(created.category, '食品');
+assert.equal(context.voiceChatState.lastTargetItemId, created.id);
+created.expireDate = '2026-12-11';
+assert.ok(context.voiceChatItemExpiryReply(created).includes('2 天'));
 
 context.voiceChatState.active = false;
+context.voiceChatProcessText('添加两瓶酸奶放在冰箱');
+assert.ok(DB.items.some(item => item.name === '酸奶' && item.location === '冰箱' && item.count === 2));
+context.voiceChatProcessText('把牛奶移到厨房');
+assert.equal(created.location, '厨房');
+
+context.voiceChatState.lastTargetItemId = 'cable';
+assert.equal(context.voiceChatResolveFollowUp('它在哪里'), true);
+context.voiceChatState.lastTargetItemId = created.id;
+assert.equal(context.voiceChatResolveFollowUp('那牛奶呢'), true);
+assert.ok(context.voiceChatSpeechThreshold() >= 0.016);
+assert.equal(typeof context.voiceChatMonitorBargeIn, 'function');
+
+
 context.voiceChatState.pending = { type: 'add-location', name: '耳机', count: 1 };
 context.voiceChatProcessText('放在书桌抽屉');
 assert.equal(context.voiceChatState.pending, null);
@@ -54,5 +95,16 @@ context.voiceChatProcessText('确认删除');
 assert.equal(context.voiceChatState.pending, null);
 assert.ok(!DB.items.some(item => item.id === 'umbrella'));
 assert.ok(DB.memoryEvents.some(event => event.type === 'deleted'));
+
+context.voiceChatState.active = true;
+context.voiceChatBeginListening();
+await Promise.resolve();
+await Promise.resolve();
+assert.equal(micRequests, 1);
+assert.equal(context.voiceChatState.listening, true);
+context.voiceChatState.listening = false;
+context.voiceChatState.recorder = null;
+context.voiceChatBeginListening();
+assert.equal(micRequests, 1, 'second turn should reuse the live microphone stream');
 
 console.log('voice chat tests: ok');
