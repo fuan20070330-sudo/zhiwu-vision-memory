@@ -37,8 +37,20 @@ var voiceChatState = {
   lastQuery: '',
   lastReply: '',
   lastError: '',
+  lastFailure: null,
   lastSearchItems: [],
-  lastTargetItemId: ''
+  lastTargetItemId: '',
+  lastUndo: null,
+  suppressUndo: false,
+  idleTimer: null,
+  paused: false,
+  ttsEnabled: true,
+  ttsRate: 1.0,
+  ttsVoiceName: '',
+  nativeRecognition: null,
+  nativeStreaming: false,
+  nativeInterimDisabled: false,
+  retryMode: ''
 };
 
 function voiceChatLayer() {
@@ -84,6 +96,118 @@ function voiceChatSetLiveTranscript(text) {
   el.classList.toggle('has-text', !!value);
 }
 
+function voiceChatLoadPrefs() {
+  try {
+    var saved = JSON.parse(localStorage.getItem('zhiwu_voice_prefs') || '{}');
+    if (saved && typeof saved === 'object') {
+      if (saved.ttsEnabled !== undefined) voiceChatState.ttsEnabled = !!saved.ttsEnabled;
+      if (saved.ttsRate) voiceChatState.ttsRate = Number(saved.ttsRate) || 1.0;
+      if (saved.ttsVoiceName) voiceChatState.ttsVoiceName = String(saved.ttsVoiceName);
+    }
+  } catch (e) { /* ignore */ }
+  voiceChatApplyPrefs();
+}
+
+function voiceChatSavePrefs() {
+  try {
+    localStorage.setItem('zhiwu_voice_prefs', JSON.stringify({
+      ttsEnabled: voiceChatState.ttsEnabled,
+      ttsRate: voiceChatState.ttsRate,
+      ttsVoiceName: voiceChatState.ttsVoiceName
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function voiceChatApplyPrefs() {
+  var mute = document.getElementById('voiceChatMuteBtn');
+  var rate = document.getElementById('voiceChatRateBtn');
+  var voice = document.getElementById('voiceChatVoiceBtn');
+  if (mute) {
+    mute.textContent = voiceChatState.ttsEnabled ? '播报开' : '已静音';
+    mute.classList.toggle('is-off', !voiceChatState.ttsEnabled);
+    mute.setAttribute('aria-pressed', voiceChatState.ttsEnabled ? 'true' : 'false');
+  }
+  if (rate) rate.textContent = '语速 ' + Number(voiceChatState.ttsRate).toFixed(1) + '×';
+  if (voice) voice.textContent = voiceChatState.ttsVoiceName ? '音色：' + voiceChatState.ttsVoiceName.split(' ')[0] : '中文音色';
+}
+
+function voiceChatToggleMute() {
+  voiceChatState.ttsEnabled = !voiceChatState.ttsEnabled;
+  if (!voiceChatState.ttsEnabled) voiceChatStopSpeaking();
+  voiceChatApplyPrefs();
+  voiceChatSavePrefs();
+  voiceChatScheduleIdle();
+}
+
+function voiceChatCycleRate() {
+  var rates = [0.8, 1.0, 1.2, 1.4];
+  var index = rates.indexOf(Number(voiceChatState.ttsRate));
+  voiceChatState.ttsRate = rates[(index + 1) % rates.length];
+  voiceChatApplyPrefs();
+  voiceChatSavePrefs();
+  voiceChatScheduleIdle();
+}
+
+function voiceChatChineseVoices() {
+  if (!window.speechSynthesis || !window.speechSynthesis.getVoices) return [];
+  return window.speechSynthesis.getVoices().filter(function (voice) {
+    return /^zh(-|_)/i.test(String(voice.lang || '')) || /Chinese|中文|普通话|Huihui|Yaoyao|Xiaoxiao|Yunxi/i.test(String(voice.name || ''));
+  });
+}
+
+function voiceChatCycleVoice() {
+  var voices = voiceChatChineseVoices();
+  if (!voices.length) {
+    voiceChatAddBubble('assistant', '当前设备还没有可切换的中文音色，系统会继续使用默认音色。');
+    return;
+  }
+  var current = -1;
+  for (var i = 0; i < voices.length; i++) if (voices[i].name === voiceChatState.ttsVoiceName) current = i;
+  var next = voices[(current + 1) % voices.length];
+  voiceChatState.ttsVoiceName = next.name;
+  voiceChatApplyPrefs();
+  voiceChatSavePrefs();
+  voiceChatSpeak('这是新的语音音色。');
+  voiceChatScheduleIdle();
+}
+
+function voiceChatSelectedVoice() {
+  var voices = voiceChatChineseVoices();
+  for (var i = 0; i < voices.length; i++) if (voices[i].name === voiceChatState.ttsVoiceName) return voices[i];
+  return null;
+}
+
+function voiceChatClearIdle() {
+  if (voiceChatState.idleTimer) {
+    clearTimeout(voiceChatState.idleTimer);
+    voiceChatState.idleTimer = null;
+  }
+}
+
+function voiceChatScheduleIdle(delay) {
+  voiceChatClearIdle();
+  if (!voiceChatState.active) return;
+  voiceChatState.idleTimer = setTimeout(function () {
+    voiceChatState.idleTimer = null;
+    if (!voiceChatState.active) return;
+    if (voiceChatState.listening || voiceChatState.processing || voiceChatState.speaking) {
+      voiceChatScheduleIdle(10000);
+      return;
+    }
+    voiceChatPauseMicrophone();
+  }, delay || 30000);
+}
+
+function voiceChatPauseMicrophone() {
+  voiceChatStopSpeaking();
+  voiceChatState.discardRecording = true;
+  voiceChatStopListening(true);
+  voiceChatDetachAudio();
+  voiceChatState.paused = true;
+  voiceChatSetLiveTranscript('');
+  voiceChatSetStatus('麦克风已暂停，点麦克风继续', 'idle');
+}
+
 function voiceChatScrollBottom() {
   var box = document.getElementById('voiceChatMessages');
   if (!box) return;
@@ -108,6 +232,95 @@ function voiceChatAddBubble(role, text) {
   return row;
 }
 
+function voiceChatClassifyFailure(error) {
+  var message = String((error && error.message) || error || '语音识别失败');
+  var status = Number(error && error.status) || 0;
+  if (status === 429 || /次数过多|额度/.test(message)) {
+    return { kind: 'quota', message: '今天的语音体验次数比较多，可以登录后再继续，或者稍后重试。' };
+  }
+  if (/网络|fetch|Failed to fetch|NetworkError|连接/.test(message)) {
+    return { kind: 'network', message: '网络连接中断了，请检查网络后重试。' };
+  }
+  if (/没有识别到|没有听清|empty|无语音/.test(message)) {
+    return { kind: 'empty', message: '这次没有听清，靠近麦克风再说一遍吧。' };
+  }
+  if (/音频|格式|录音/.test(message)) {
+    return { kind: 'audio', message: '录音没有处理好，请重新说一遍。' };
+  }
+  return { kind: 'unknown', message: '语音识别没有成功，请再试一次。' };
+}
+
+function voiceChatAddFailureBubble(message, retryMode) {
+  var box = document.getElementById('voiceChatMessages');
+  if (!box) return;
+  var row = document.createElement('div');
+  row.className = 'voice-chat-row assistant';
+  var avatar = document.createElement('span');
+  avatar.className = 'voice-chat-avatar';
+  avatar.textContent = '忆';
+  var wrap = document.createElement('div');
+  var bubble = document.createElement('div');
+  bubble.className = 'voice-chat-bubble';
+  bubble.textContent = message;
+  var retry = document.createElement('button');
+  retry.className = 'voice-chat-retry';
+  retry.type = 'button';
+  retry.textContent = '重试';
+  retry.onclick = function () { voiceChatRetry(retryMode || 'voice'); };
+  wrap.appendChild(bubble);
+  wrap.appendChild(retry);
+  row.appendChild(avatar);
+  row.appendChild(wrap);
+  box.appendChild(row);
+  voiceChatScrollBottom();
+}
+
+function voiceChatRetry(mode) {
+  voiceChatState.retryMode = mode || 'voice';
+  voiceChatClearIdle();
+  if (mode === 'typed') {
+    var input = document.getElementById('voiceChatText');
+    if (input) input.focus();
+    return;
+  }
+  if (!voiceChatState.listening) {
+    voiceChatState.paused = false;
+    voiceChatBeginListening();
+  }
+}
+
+function voiceChatAddResultCard(title, rows) {
+  var box = document.getElementById('voiceChatMessages');
+  if (!box) return null;
+  var row = document.createElement('div');
+  row.className = 'voice-chat-row assistant voice-chat-card-row';
+  var avatar = document.createElement('span');
+  avatar.className = 'voice-chat-avatar';
+  avatar.textContent = '忆';
+  var card = document.createElement('div');
+  card.className = 'voice-chat-result-card';
+  var heading = document.createElement('b');
+  heading.textContent = String(title || '操作结果');
+  card.appendChild(heading);
+  (rows || []).forEach(function (entry) {
+    if (!entry || !entry.value) return;
+    var line = document.createElement('div');
+    line.className = 'voice-chat-result-line';
+    var label = document.createElement('span');
+    label.textContent = String(entry.label || '');
+    var value = document.createElement('strong');
+    value.textContent = String(entry.value || '');
+    line.appendChild(label);
+    line.appendChild(value);
+    card.appendChild(line);
+  });
+  row.appendChild(avatar);
+  row.appendChild(card);
+  box.appendChild(row);
+  voiceChatScrollBottom();
+  return card;
+}
+
 function voiceChatEnsureUI() {
   if (voiceChatLayer()) return;
   var layer = document.createElement('div');
@@ -121,6 +334,11 @@ function voiceChatEnsureUI() {
         '<div class="voice-chat-identity"><span class="voice-chat-brandmark">忆</span><div><b>视忆</b><small id="voiceChatMode">点击开始</small></div></div>' +
         '<button class="voice-chat-close" type="button" aria-label="关闭语音对话" onclick="closeVoiceChat()">×</button>' +
       '</header>' +
+      '<div class="voice-chat-controls">' +
+        '<button id="voiceChatMuteBtn" type="button" onclick="voiceChatToggleMute()">播报开</button>' +
+        '<button id="voiceChatRateBtn" type="button" onclick="voiceChatCycleRate()">语速 1.0×</button>' +
+        '<button id="voiceChatVoiceBtn" type="button" onclick="voiceChatCycleVoice()">中文音色</button>' +
+      '</div>' +
       '<div id="voiceChatMessages" class="voice-chat-messages" aria-live="polite"></div>' +
       '<div class="voice-chat-stage">' +
         '<button id="voiceChatOrb" class="voice-chat-orb" type="button" aria-label="开始或结束说话" aria-pressed="false" onclick="voiceChatToggleMic()">' +
@@ -205,7 +423,7 @@ function voiceChatSpeak(text, done) {
   if (!voiceChatState.active || !text) { finish(); return; }
   var synth = window.speechSynthesis;
   var Utterance = window.SpeechSynthesisUtterance;
-  if (!synth || !Utterance) { finish(); return; }
+  if (!synth || !Utterance || !voiceChatState.ttsEnabled) { finish(); return; }
   voiceChatState.speaking = true;
   voiceChatState.bargeLoudSince = 0;
   voiceChatState.bargeBlockUntil = Date.now() + 520;
@@ -213,8 +431,10 @@ function voiceChatSpeak(text, done) {
   try { synth.cancel(); } catch (e) { /* ignore */ }
   var utter = new Utterance(String(text));
   utter.lang = 'zh-CN';
-  utter.rate = 1.03;
+  utter.rate = Number(voiceChatState.ttsRate) || 1.0;
   utter.pitch = 1.02;
+  var selectedVoice = voiceChatSelectedVoice();
+  if (selectedVoice) utter.voice = selectedVoice;
   utter.onend = finish;
   utter.onerror = finish;
   try { synth.speak(utter); } catch (e) { finish(); return; }
@@ -227,6 +447,7 @@ function voiceChatReply(text, options) {
   voiceChatState.lastReply = String(text || '');
   voiceChatState.processing = false;
   voiceChatAddBubble('assistant', text);
+  if (opts.card) voiceChatAddResultCard(opts.card.title, opts.card.rows);
   voiceChatState.pending = Object.prototype.hasOwnProperty.call(opts, 'pending') ? opts.pending : null;
   if (!voiceChatState.active) return;
   var resume = opts.resume !== false;
@@ -236,6 +457,7 @@ function voiceChatReply(text, options) {
       setTimeout(function () { if (voiceChatState.active && !voiceChatState.listening) voiceChatBeginListening(); }, 260);
     } else {
       voiceChatSetStatus('对话已暂停，点麦克风继续', 'idle');
+      voiceChatScheduleIdle();
     }
   });
 }
@@ -352,10 +574,13 @@ function voiceChatMonitorBargeIn() {
     voiceChatState.analyser.getByteTimeDomainData(data);
     var rms = voiceChatRms(data);
     var now = Date.now();
-    var threshold = Math.max(0.035, Math.min(0.065, voiceChatState.noiseFloor * 3.4 + 0.012));
+    var threshold = Math.max(0.032, Math.min(0.09, voiceChatState.noiseFloor * 4.6 + 0.015));
+    if (rms < threshold) {
+      voiceChatState.noiseFloor = voiceChatState.noiseFloor * 0.985 + Math.min(rms, 0.05) * 0.015;
+    }
     if (now >= voiceChatState.bargeBlockUntil && rms > threshold) {
       if (!voiceChatState.bargeLoudSince) voiceChatState.bargeLoudSince = now;
-      if (now - voiceChatState.bargeLoudSince > 140) {
+      if (now - voiceChatState.bargeLoudSince > 220) {
         voiceChatState.bargeLoudSince = 0;
         voiceChatStopSpeaking();
         voiceChatSetStatus('我在听，请直接说…', 'listening');
@@ -419,6 +644,7 @@ function voiceChatEncodeWav() {
 }
 
 function voiceChatMaybeRequestPartial(now) {
+  if (voiceChatState.nativeStreaming) return;
   if (!voiceChatState.listening || !voiceChatState.heardVoice || voiceChatState.partialBusy) return;
   if (voiceChatState.partialCount >= 2) return;
   var minSamples = (voiceChatState.pcmSampleRate || 16000) * 0.55;
@@ -441,6 +667,51 @@ function voiceChatMaybeRequestPartial(now) {
   });
 }
 
+function voiceChatStartNativeInterim() {
+  if (voiceChatState.nativeRecognition || voiceChatState.nativeInterimDisabled) return;
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  try {
+    var recognition = new Recognition();
+    voiceChatState.nativeRecognition = recognition;
+    recognition.lang = 'zh-CN';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = function () { voiceChatState.nativeStreaming = true; };
+    recognition.onresult = function (event) {
+      var transcript = '';
+      for (var i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      transcript = String(transcript || '').trim();
+      if (transcript) voiceChatSetLiveTranscript(transcript);
+    };
+    recognition.onerror = function () {
+      voiceChatState.nativeStreaming = false;
+      voiceChatState.nativeInterimDisabled = true;
+    };
+    recognition.onend = function () {
+      voiceChatState.nativeRecognition = null;
+      voiceChatState.nativeStreaming = false;
+      if (voiceChatState.listening && voiceChatState.active && !voiceChatState.nativeInterimDisabled) {
+        setTimeout(function () { if (voiceChatState.listening) voiceChatStartNativeInterim(); }, 180);
+      }
+    };
+    recognition.start();
+  } catch (e) {
+    voiceChatState.nativeRecognition = null;
+    voiceChatState.nativeStreaming = false;
+  }
+}
+
+function voiceChatStopNativeInterim() {
+  var recognition = voiceChatState.nativeRecognition;
+  voiceChatState.nativeRecognition = null;
+  voiceChatState.nativeStreaming = false;
+  if (recognition) {
+    try { recognition.onend = null; recognition.abort(); } catch (e) { /* ignore */ }
+  }
+}
+
 function voiceChatStreamLive() {
   if (!voiceChatState.stream) return false;
   var tracks = voiceChatState.stream.getTracks ? voiceChatState.stream.getTracks() : [];
@@ -448,6 +719,7 @@ function voiceChatStreamLive() {
 }
 
 function voiceChatStartRecorder(stream) {
+  voiceChatClearIdle();
   voiceChatSetupAnalyser(stream);
   var mimeType = typeof voicePickRecorderMime === 'function' ? voicePickRecorderMime() : '';
   var recorder;
@@ -485,6 +757,7 @@ function voiceChatStartRecorder(stream) {
   voiceChatState.listening = true;
   voiceChatState.startedAt = Date.now();
   voiceChatMonitorVoice();
+  voiceChatStartNativeInterim();
 }
 
 function voiceChatBeginListening() {
@@ -524,6 +797,7 @@ function voiceChatBeginListening() {
 function voiceChatStopListening(discard) {
   voiceChatState.discardRecording = !!discard;
   voiceChatState.listening = false;
+  voiceChatStopNativeInterim();
   if (voiceChatState.monitorFrame) {
     try { cancelAnimationFrame(voiceChatState.monitorFrame); } catch (e) { /* ignore */ }
     voiceChatState.monitorFrame = null;
@@ -549,6 +823,7 @@ function voiceChatFinishRecording() {
   voiceChatState.loudFrames = 0;
   if (discarded || !voiceChatState.active) { voiceChatSetLiveTranscript(''); return; }
   if (!chunks.length || !heard) {
+    voiceChatScheduleIdle();
     voiceChatSetLiveTranscript('');
     voiceChatAddBubble('assistant', '刚才没有听到声音。你直接说就行，我会自动识别。');
     voiceChatSetStatus('轻点麦克风再说一次', 'idle');
@@ -556,6 +831,7 @@ function voiceChatFinishRecording() {
   }
   var blob = new Blob(chunks, { type: baseType });
   if (blob.size < 800) {
+    voiceChatScheduleIdle();
     voiceChatSetLiveTranscript('');
     voiceChatAddBubble('assistant', '这次录音太短了，再说完整一点就好。');
     voiceChatSetStatus('轻点麦克风再说一次', 'idle');
@@ -572,14 +848,23 @@ function voiceChatFinishRecording() {
     voiceChatState.processing = false;
     voiceChatSetLiveTranscript('');
     if (!voiceChatState.active) return;
-    voiceChatAddBubble('assistant', '这次没有听清，再轻点麦克风说一遍吧。');
-    voiceChatSetStatus('轻点麦克风重新说', 'idle');
+    var failure = voiceChatClassifyFailure(error);
+    voiceChatState.lastFailure = failure;
     voiceChatState.lastError = String((error && error.message) || '');
+    voiceChatAddFailureBubble(failure.message, 'voice');
+    voiceChatSetStatus(failure.kind === 'network' ? '网络异常，可点重试' : '轻点重试或重新说', 'idle');
+    voiceChatScheduleIdle();
   });
 }
 
 function voiceChatToggleMic() {
   if (!voiceChatState.active) return;
+  voiceChatClearIdle();
+  if (voiceChatState.paused) {
+    voiceChatState.paused = false;
+    voiceChatBeginListening();
+    return;
+  }
   if (voiceChatState.speaking) {
     voiceChatStopSpeaking();
     voiceChatBeginListening();
@@ -600,6 +885,9 @@ function openVoiceChat() {
   layer.setAttribute('aria-hidden', 'false');
   document.body.classList.add('voice-chat-open');
   voiceChatState.active = true;
+  voiceChatState.paused = false;
+  voiceChatState.nativeInterimDisabled = false;
+  voiceChatLoadPrefs();
   voiceChatState.pending = null;
   voiceChatState.processing = false;
   voiceChatState.lastSearchItems = [];
@@ -611,6 +899,7 @@ function openVoiceChat() {
   voiceChatAddBubble('assistant', '你好，我是视忆。找东西、记东西、删东西，直接说就行。');
   voiceChatSetStatus('我在听，请直接说…', 'listening');
   voiceChatBeginListening();
+  voiceChatScheduleIdle();
   setTimeout(function () {
     var input = document.getElementById('voiceChatText');
     if (input) input.blur();
@@ -618,6 +907,7 @@ function openVoiceChat() {
 }
 
 function closeVoiceChat() {
+  voiceChatClearIdle();
   voiceChatStopSpeaking();
   voiceChatState.discardRecording = true;
   voiceChatStopListening(true);
@@ -640,7 +930,31 @@ function voiceChatLocationText(text) {
     .trim();
 }
 
+function voiceChatClone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function voiceChatRememberUndo(label) {
+  if (voiceChatState.suppressUndo) return;
+  voiceChatState.lastUndo = {
+    label: String(label || '刚才的操作'),
+    items: voiceChatClone(DB.items),
+    memoryEvents: voiceChatClone(DB.memoryEvents || [])
+  };
+}
+
+function voiceChatRestoreUndo() {
+  if (!voiceChatState.lastUndo) return false;
+  DB.items = voiceChatClone(voiceChatState.lastUndo.items);
+  DB.memoryEvents = voiceChatClone(voiceChatState.lastUndo.memoryEvents);
+  saveDB();
+  if (typeof renderMemory === 'function') renderMemory();
+  voiceChatState.lastUndo = null;
+  return true;
+}
+
 function voiceChatCreateItem(name, location, count) {
+  voiceChatRememberUndo('添加' + name);
   var item = {
     id: uid(), name: name, kind: 'object', status: 'active', icon: '',
     category: voiceInferCategory(name), count: count || 1,
@@ -668,6 +982,7 @@ function voiceChatFindItems(query) {
 }
 
 function voiceChatDeleteItem(item) {
+  voiceChatRememberUndo('删除' + item.name);
   recordMemoryEvent(item, 'deleted', '通过语音对话删除');
   DB.items = DB.items.filter(function (x) { return x.id !== item.id; });
   voiceChatState.lastSearchItems = voiceChatState.lastSearchItems.filter(function (x) { return x.id !== item.id; });
@@ -716,6 +1031,7 @@ function voiceChatItemExpiryReply(item) {
 }
 
 function voiceChatMoveItem(item, location) {
+  voiceChatRememberUndo('移动' + item.name);
   item.location = location || '未设置位置';
   if (typeof recordMemoryEvent === 'function') recordMemoryEvent(item, 'moved', '通过语音对话移动到' + item.location, item.location);
   saveDB();
@@ -723,6 +1039,98 @@ function voiceChatMoveItem(item, location) {
   voiceChatState.lastTargetItemId = item.id;
   voiceChatState.lastSearchItems = [item];
   return item;
+}
+
+function voiceChatFormatISO(date) {
+  function pad(n) { return String(n).padStart(2, '0'); }
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+}
+
+function voiceChatParseExpiryDate(text) {
+  var value = String(text || '').trim();
+  var now = new Date();
+  if (/后天/.test(value)) {
+    now.setDate(now.getDate() + 2);
+    return voiceChatFormatISO(now);
+  }
+  if (/明天/.test(value)) {
+    now.setDate(now.getDate() + 1);
+    return voiceChatFormatISO(now);
+  }
+  if (/今天/.test(value)) return voiceChatFormatISO(now);
+  var full = value.match(/(\d{4})[年\/.\-](\d{1,2})[月\/.\-](\d{1,2})/);
+  if (full) {
+    var d1 = new Date(Number(full[1]), Number(full[2]) - 1, Number(full[3]));
+    return isNaN(d1.getTime()) ? '' : voiceChatFormatISO(d1);
+  }
+  var short = value.match(/(\d{1,2})月(\d{1,2})日?/);
+  if (short) {
+    var d2 = new Date(now.getFullYear(), Number(short[1]) - 1, Number(short[2]));
+    return isNaN(d2.getTime()) ? '' : voiceChatFormatISO(d2);
+  }
+  var iso = value.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return voiceChatFormatISO(new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+  return '';
+}
+
+function voiceChatSetItemExpiry(item, date) {
+  voiceChatRememberUndo('修改' + item.name + '保质期');
+  item.expireDate = date;
+  recordMemoryEvent(item, 'updated', '通过语音对话修改保质期');
+  saveDB();
+  if (typeof renderMemory === 'function') renderMemory();
+  voiceChatState.lastTargetItemId = item.id;
+  return item;
+}
+
+function voiceChatConsumeItem(item, amount) {
+  voiceChatRememberUndo('消耗' + item.name);
+  var count = Math.max(1, Number(item.count) || 1);
+  var used = Math.max(1, Number(amount) || 1);
+  item.count = Math.max(0, count - used);
+  if (item.count === 0) {
+    item.status = 'done';
+    item.doneNote = '通过语音对话用完';
+    recordMemoryEvent(item, 'consumed', '通过语音对话用完');
+  } else {
+    recordMemoryEvent(item, 'updated', '通过语音对话消耗 ' + Math.min(used, count) + ' 件');
+  }
+  saveDB();
+  if (typeof renderMemory === 'function') renderMemory();
+  voiceChatState.lastTargetItemId = item.id;
+  return item;
+}
+
+function voiceChatHandleItemCommand(raw) {
+  var text = voiceNormalize(raw);
+  var targetQuery = '';
+  var item = null;
+  var expiry = text.match(/^(?:把)?(.+?)(?:改成|改为|修改为)(.+?)(?:过期|到期)?$/);
+  if (!expiry) expiry = text.match(/^(?:把)?(.+?)(?:的)?(?:保质期|到期日|过期时间)(?:改到|改成|改为|是|为|到)?(.+)$/);
+  if (expiry) {
+    targetQuery = expiry[1].replace(/^把/, '').trim();
+    var date = voiceChatParseExpiryDate(expiry[2]);
+    item = /^(它|这个|那个)$/.test(targetQuery) ? voiceChatCurrentTargetItem() : (voiceChatFindItems(targetQuery)[0] || null);
+    if (!item) return { ok: false, handled: true, text: '没有找到“' + targetQuery + '”。' };
+    if (!date) return { ok: false, handled: true, text: '我没有听清日期，请说“改成 12 月 20 日过期”。' };
+    voiceChatSetItemExpiry(item, date);
+    return { ok: true, handled: true, text: '已经把' + item.name + '的保质期改为' + date + '。', card: { title: '已修改保质期', rows: [{ label: '物品', value: item.name }, { label: '到期日', value: date }] } };
+  }
+
+  var consume = text.match(/^(?:把)?(.+?)(?:用掉|吃掉|喝掉|消耗|减少)([0-9一二两三四五六七八九十]+)?(瓶|盒|个|件|袋|包)?$/);
+  if (consume) {
+    targetQuery = consume[1].replace(/^把/, '').trim();
+    item = /^(它|这个|那个)$/.test(targetQuery) ? voiceChatCurrentTargetItem() : (voiceChatFindItems(targetQuery)[0] || null);
+    if (!item) return { ok: false, handled: true, text: '没有找到“' + targetQuery + '”。' };
+    var amount = consume[2] ? voiceParseNumber(consume[2]) : 1;
+    voiceChatConsumeItem(item, amount);
+    return { ok: true, handled: true, text: item.count > 0 ? ('已记录：' + item.name + '还剩 ' + item.count + ' 件。') : ('已经记录' + item.name + '用完。'), card: { title: '数量已更新', rows: [{ label: '物品', value: item.name }, { label: '剩余', value: item.count + ' 件' }] } };
+  }
+
+  if (/(?:放进|放到|加入|共享到).*(?:家庭|共享)|家庭空间.*(?:共享|物品)/.test(text)) {
+    return { ok: true, handled: true, text: '家庭空间里的物品本来就会由家庭成员共同管理，不需要单独移动。' };
+  }
+  return null;
 }
 
 function voiceChatResolveFollowUp(text) {
@@ -741,7 +1149,7 @@ function voiceChatResolveFollowUp(text) {
       return true;
     }
     var moved = voiceChatMoveItem(moveItems[0], moveLocation);
-    voiceChatReply('已经把' + moved.name + '移到' + moved.location + '。');
+    voiceChatReply('已经把' + moved.name + '移到' + moved.location + '。', { card: { title: '已更新位置', rows: [{ label: '物品', value: moved.name }, { label: '新位置', value: moved.location }] } });
     return true;
   }
 
@@ -750,7 +1158,7 @@ function voiceChatResolveFollowUp(text) {
     var expiryQuery = expiry[1].replace(/^把/, '').trim();
     var expiryItem = /^(它|这个|那个)$/.test(expiryQuery) ? voiceChatCurrentTargetItem() : (voiceChatFindItems(expiryQuery)[0] || null);
     if (expiryItem) {
-      voiceChatReply(voiceChatItemExpiryReply(expiryItem));
+      voiceChatReply(voiceChatItemExpiryReply(expiryItem), { card: { title: '保质期信息', rows: [{ label: '物品', value: expiryItem.name }, { label: '到期日', value: expiryItem.expireDate || '未记录' }] } });
       return true;
     }
   }
@@ -758,7 +1166,7 @@ function voiceChatResolveFollowUp(text) {
   if (/^(它|这个|那个)(?:呢|在哪里|在哪儿|放哪里|放哪儿|在哪|放哪)?$/.test(norm)) {
     var target = voiceChatCurrentTargetItem();
     if (target) {
-      voiceChatReply(voiceChatItemLocationReply(target));
+      voiceChatReply(voiceChatItemLocationReply(target), { card: { title: '物品位置', rows: [{ label: '物品', value: target.name }, { label: '位置', value: target.location || '未记录位置' }] } });
     } else {
       voiceChatReply('你说的是哪件物品？告诉我名称，比如“雨伞”。');
     }
@@ -773,7 +1181,7 @@ function voiceChatResolveFollowUp(text) {
       voiceChatState.lastTargetItemId = located[0].id;
       voiceChatState.lastSearchItems = located;
       if (located.length === 1) {
-        voiceChatReply(voiceChatItemLocationReply(located[0]));
+        voiceChatReply(voiceChatItemLocationReply(located[0]), { card: { title: '物品位置', rows: [{ label: '物品', value: located[0].name }, { label: '位置', value: located[0].location || '未记录位置' }] } });
       } else {
         var locs = located.slice(0, 3).map(function (item) { return item.name + '在' + (item.location || '未记录位置'); }).join('、');
         voiceChatReply('找到 ' + located.length + ' 件相关的：' + locs + '。');
@@ -788,6 +1196,18 @@ function voiceChatResolvePending(text) {
   var pending = voiceChatState.pending;
   if (!pending) return false;
   var norm = voiceNormalize(text);
+  if (pending.type === 'multi-confirm') {
+    if (/^(确认|确定|执行|开始|是的|是|可以|好|嗯)/.test(norm)) {
+      var parts = pending.parts.slice();
+      voiceChatState.pending = null;
+      voiceChatRunMultiActions(parts);
+    } else if (/^(取消|不要|算了|不执行|不用)/.test(norm)) {
+      voiceChatReply('好，多动作指令已取消。');
+    } else {
+      voiceChatReply('回复“确认”执行，或说“取消”。', { pending: pending });
+    }
+    return true;
+  }
   if (pending.type === 'add-location') {
     var location = voiceChatLocationText(norm);
     if (!location) {
@@ -795,7 +1215,7 @@ function voiceChatResolvePending(text) {
       return true;
     }
     var added = voiceChatCreateItem(pending.name, location, pending.count);
-    voiceChatReply('好，已经把' + added.name + '记在' + added.location + '。');
+    voiceChatReply('好，已经把' + added.name + '记在' + added.location + '。', { card: { title: '已新增物品', rows: [{ label: '物品', value: added.name }, { label: '数量', value: added.count + ' 件' }, { label: '位置', value: added.location }] } });
     return true;
   }
   if (pending.type === 'delete-confirm') {
@@ -836,52 +1256,61 @@ function voiceChatSplitActions(text) {
   return parts.length > 1 ? parts : [String(text || '').trim()];
 }
 
-function voiceChatExecuteMultiAction(raw) {
+function voiceChatExecuteMultiAction(raw, confirmed) {
   var text = voiceNormalize(raw);
-  if (!text) return { text: '' };
+  if (!text) return { ok: false, text: '有一项指令为空。' };
+  var special = voiceChatHandleItemCommand(text);
+  if (special && special.handled) return special;
   var move = /^(添加|新增|增加|记录|加|删除|删掉|移除|去掉)/.test(text) ? null : text.match(/^(?:我)?(?:把)?(.+?)(?:移到|移动到|挪到|改放到|放到|放进|放入|放在)(.+)$/);
   if (move) {
     var moveQuery = move[1].replace(/^把/, '').trim();
     var moveLocation = voiceChatLocationText(move[2]).replace(/[吧呢啊]$/,'');
     var moveItems = voiceChatFindItems(moveQuery);
-    if (!moveItems.length) return { text: '没有找到“' + moveQuery + '”。' };
-    if (moveItems.length > 1) return { text: '有多件“' + moveQuery + '”，请一次说清要移动哪一件。' };
+    if (!moveItems.length) return { ok: false, text: '没有找到“' + moveQuery + '”。' };
+    if (moveItems.length > 1) return { ok: false, text: '有多件“' + moveQuery + '”，无法确定要移动哪一件。' };
     voiceChatMoveItem(moveItems[0], moveLocation);
-    return { text: '已把' + moveItems[0].name + '移到' + moveItems[0].location + '。' };
+    return { ok: true, text: '已把' + moveItems[0].name + '移到' + moveItems[0].location + '。' };
   }
 
   var expiry = text.match(/^(?:那)?(.+?)(?:还有几天到期|还有几天过期|多久到期|什么时候过期|保质期还有多久)$/);
   if (expiry) {
     var expiryQuery = expiry[1].replace(/^把/, '').trim();
     var expiryItem = /^(它|这个|那个)$/.test(expiryQuery) ? voiceChatCurrentTargetItem() : (voiceChatFindItems(expiryQuery)[0] || null);
-    if (expiryItem) return { text: voiceChatItemExpiryReply(expiryItem) };
+    if (expiryItem) return { ok: true, text: voiceChatItemExpiryReply(expiryItem) };
   }
 
   var command = parseVoiceCommand(text);
   if (command.intent === 'add') {
-    if (!command.name) return { text: '有一项没有听清物品名称。' };
+    if (!command.name) return { ok: false, text: '有一项没有听清物品名称。' };
     if (!command.location || command.location === '未设置位置') {
       return {
-        text: '已准备添加' + command.name + '。',
+        ok: false,
+        text: command.name + '缺少存放位置。',
         pending: { type: 'add-location', name: command.name, count: command.count || 1 }
       };
     }
     var item = voiceChatCreateItem(command.name, command.location, command.count || 1);
-    return { text: '已添加' + item.count + '件' + item.name + '到' + item.location + '。' };
+    return { ok: true, text: '已添加' + item.count + '件' + item.name + '到' + item.location + '。' };
   }
   if (command.intent === 'delete') {
     var matches = voiceChatFindItems(command.query);
-    if (!matches.length) return { text: '没有找到“' + command.query + '”。' };
-    if (matches.length === 1) {
+    if (!matches.length) return { ok: false, text: '没有找到“' + command.query + '”。' };
+    if (matches.length > 1) {
       return {
-        text: '找到' + matches[0].name + '，在' + (matches[0].location || '未记录位置') + '。',
+        ok: false,
+        text: '找到多件相关物品，需要你确认删除哪一件。',
+        pending: { type: 'delete-choice', items: matches.slice(0, 8) }
+      };
+    }
+    if (!confirmed) {
+      return {
+        ok: false,
+        text: '删除' + matches[0].name + '需要确认。',
         pending: { type: 'delete-confirm', item: matches[0] }
       };
     }
-    return {
-      text: '找到多件相关物品，需要你确认删除哪一件。',
-      pending: { type: 'delete-choice', items: matches.slice(0, 8) }
-    };
+    voiceChatDeleteItem(matches[0]);
+    return { ok: true, text: '已删除' + matches[0].name + '。' };
   }
   var query = command.query || text;
   voiceChatState.lastQuery = query;
@@ -889,25 +1318,69 @@ function voiceChatExecuteMultiAction(raw) {
   if (typeof renderMemory === 'function') renderMemory();
   var input = document.getElementById('memorySearchInput');
   if (input) input.value = query;
-  return { text: voiceChatSearchReply(query) };
+  return { ok: true, text: voiceChatSearchReply(query) };
+}
+
+function voiceChatMultiNeedsConfirm(parts) {
+  return parts.some(function (part) {
+    return /^(?:请|帮我|麻烦)?(?:添加|新增|增加|记录|加|删除|删掉|移除|去掉|把)/.test(part) ||
+      /(?:移到|移动到|挪到|改放到|放到|放进|放入|放在)/.test(part);
+  });
+}
+
+function voiceChatMultiPreview(parts) {
+  return '我将依次执行：' + parts.map(function (part, index) {
+    return (index + 1) + '. ' + part;
+  }).join('；') + '。回复“确认”执行，或说“取消”。';
+}
+
+function voiceChatRunMultiActions(parts) {
+  var beforeItems = voiceChatClone(DB.items);
+  var beforeEvents = voiceChatClone(DB.memoryEvents || []);
+  voiceChatState.lastUndo = {
+    label: '多动作指令',
+    items: voiceChatClone(beforeItems),
+    memoryEvents: voiceChatClone(beforeEvents)
+  };
+  voiceChatState.suppressUndo = true;
+  var replies = [];
+  var failure = null;
+  var pending = null;
+  parts.forEach(function (part, index) {
+    if (failure) return;
+    var result = voiceChatExecuteMultiAction(part, true);
+    if (!result.ok) {
+      failure = '第 ' + (index + 1) + ' 步没有执行成功：' + result.text;
+      pending = result.pending || null;
+    } else if (result.text) {
+      replies.push(result.text);
+    }
+  });
+  voiceChatState.suppressUndo = false;
+  if (failure) {
+    DB.items = beforeItems;
+    DB.memoryEvents = beforeEvents;
+    saveDB();
+    if (typeof renderMemory === 'function') renderMemory();
+    voiceChatState.lastUndo = null;
+    voiceChatReply(failure + ' 前面的操作已全部撤销。');
+    return;
+  }
+  voiceChatReply(replies.join(' ') || '多动作指令已执行。', { card: { title: '多动作执行结果', rows: replies.slice(0, 6).map(function (text, index) { return { label: '步骤 ' + (index + 1), value: text }; }) } });
 }
 
 function voiceChatProcessMultiActions(text) {
   var parts = voiceChatSplitActions(text);
   if (parts.length < 2) return false;
-  var replies = [];
-  var pending = null;
-  parts.forEach(function (part) {
-    var result = voiceChatExecuteMultiAction(part);
-    if (result.text) replies.push(result.text);
-    if (result.pending) pending = result.pending;
-  });
-  var reply = replies.join(' ');
-  if (pending) voiceChatReply(reply, { pending: pending });
-  else voiceChatReply(reply);
+  if (voiceChatMultiNeedsConfirm(parts)) {
+    voiceChatReply(voiceChatMultiPreview(parts), {
+      pending: { type: 'multi-confirm', parts: parts }
+    });
+    return true;
+  }
+  voiceChatRunMultiActions(parts);
   return true;
 }
-
 function voiceChatProcessText(raw) {
   var text = voiceNormalize(raw);
   if (!text) {
@@ -915,7 +1388,14 @@ function voiceChatProcessText(raw) {
     return;
   }
   if (voiceChatResolvePending(text)) return;
+  if (/^(撤销|撤回|恢复刚才|撤销刚才|撤回刚才)/.test(text)) {
+    if (voiceChatRestoreUndo()) voiceChatReply('已经撤销刚才的操作。');
+    else voiceChatReply('现在没有可以撤销的操作。');
+    return;
+  }
   if (voiceChatProcessMultiActions(text)) return;
+  var special = voiceChatHandleItemCommand(text);
+  if (special && special.handled) { voiceChatReply(special.text, special.card ? { card: special.card } : {}); return; }
   if (voiceChatResolveFollowUp(text)) return;
   if (/^(你好|嗨|在吗|早上好|晚上好)/.test(text)) {
     voiceChatReply('我在。想找东西、记物品，或者删除物品，直接告诉我就行。');
@@ -942,7 +1422,7 @@ function voiceChatProcessText(raw) {
       return;
     }
     var item = voiceChatCreateItem(command.name, command.location, command.count || 1);
-    voiceChatReply('已经记住：' + item.count + '件' + item.name + '，放在' + item.location + '。');
+    voiceChatReply('已经记住：' + item.count + '件' + item.name + '，放在' + item.location + '。', { card: { title: '已新增物品', rows: [{ label: '物品', value: item.name }, { label: '数量', value: item.count + ' 件' }, { label: '位置', value: item.location }] } });
     return;
   }
   if (command.intent === 'delete') {
@@ -973,10 +1453,14 @@ function voiceChatProcessText(raw) {
   if (typeof renderMemory === 'function') renderMemory();
   var input = document.getElementById('memorySearchInput');
   if (input) input.value = query;
-  voiceChatReply(voiceChatSearchReply(query));
+  var searchText = voiceChatSearchReply(query);
+  var firstResult = voiceChatState.lastSearchItems[0];
+  var searchCard = firstResult ? { title: '记忆检索结果', rows: [{ label: '物品', value: firstResult.name }, { label: '位置', value: firstResult.location || '未记录位置' }, { label: '数量', value: (firstResult.count || 1) + ' 件' }] } : null;
+  voiceChatReply(searchText, searchCard ? { card: searchCard } : {});
 }
 
 function voiceChatSubmitTyped() {
+  voiceChatClearIdle();
   var input = document.getElementById('voiceChatText');
   var text = input ? String(input.value || '').trim() : '';
   if (!text) return;

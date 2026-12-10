@@ -12,6 +12,7 @@ const DB = {
   memoryEvents: []
 };
 let micRequests = 0;
+let uidCounter = 0;
 const fakeTrack = { readyState: 'live', stop: () => { fakeTrack.readyState = 'ended'; } };
 const fakeStream = { getTracks: () => [fakeTrack] };
 class FakeMediaRecorder {
@@ -41,7 +42,7 @@ const context = vm.createContext({
   requestAnimationFrame: () => 1,
   cancelAnimationFrame: () => {},
   DB,
-  uid: () => 'new-item',
+  uid: () => 'new-item-' + (++uidCounter),
   todayISO: () => '2026-12-06',
   recordMemoryEvent: (item, type, detail) => DB.memoryEvents.push({ itemId: item.id, type, detail }),
   saveDB: () => {},
@@ -79,8 +80,24 @@ assert.equal(created.location, '厨房');
 
 const bread = context.voiceChatCreateItem('面包', '储物柜', 1);
 context.voiceChatProcessText('把面包移到厨房，再添加两瓶豆浆放在冰箱');
+assert.equal(context.voiceChatState.pending.type, 'multi-confirm');
+assert.equal(bread.location, '储物柜');
+context.voiceChatProcessText('确认');
 assert.equal(bread.location, '厨房');
 assert.ok(DB.items.some(item => item.name === '豆浆' && item.location === '冰箱' && item.count === 2));
+context.voiceChatProcessText('撤销刚才操作');
+assert.equal(DB.items.find(item => item.id === bread.id).location, '储物柜');
+assert.ok(!DB.items.some(item => item.name === '豆浆'));
+
+context.voiceChatProcessText('把面包移到厨房，再添加');
+assert.equal(context.voiceChatState.pending.type, 'multi-confirm');
+context.voiceChatProcessText('确认');
+assert.equal(DB.items.find(item => item.id === bread.id).location, '储物柜', 'failed multi-action should roll back earlier steps');
+
+context.voiceChatProcessText('牛奶改成12月20日过期');
+assert.equal(DB.items.find(item => item.id === created.id).expireDate, '2026-12-20');
+context.voiceChatProcessText('牛奶用掉一瓶');
+assert.equal(DB.items.find(item => item.id === created.id).count, 1);
 
 context.voiceChatState.pcmChunks = [new Float32Array([0, 0.1, -0.1, 0])];
 context.voiceChatState.pcmSampleRate = 16000;
@@ -93,6 +110,9 @@ context.voiceChatState.lastTargetItemId = created.id;
 assert.equal(context.voiceChatResolveFollowUp('那牛奶呢'), true);
 assert.ok(context.voiceChatSpeechThreshold() >= 0.016);
 assert.equal(typeof context.voiceChatMonitorBargeIn, 'function');
+assert.equal(typeof context.voiceChatStartNativeInterim, 'function');
+assert.equal(typeof context.voiceChatPauseMicrophone, 'function');
+assert.equal(typeof context.voiceChatRestoreUndo, 'function');
 
 
 context.voiceChatState.pending = { type: 'add-location', name: '耳机', count: 1 };
@@ -117,5 +137,8 @@ context.voiceChatState.listening = false;
 context.voiceChatState.recorder = null;
 context.voiceChatBeginListening();
 assert.equal(micRequests, 1, 'second turn should reuse the live microphone stream');
+context.voiceChatPauseMicrophone();
+assert.equal(context.voiceChatState.paused, true);
+assert.equal(fakeTrack.readyState, 'ended');
 
 console.log('voice chat tests: ok');

@@ -866,3 +866,39 @@ body.voice-chat-open { overflow: hidden; }
 }
 @keyframes voiceChatCaret { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .voice-chat-live-transcript.has-text::after { animation: none; } }
+
+/* 语音控制与结果卡片 */
+.voice-chat-controls {
+  display: flex; gap: 7px; flex-wrap: wrap;
+  padding: 0 20px 10px;
+}
+.voice-chat-controls button {
+  height: 30px; padding: 0 11px; border-radius: 999px;
+  border: 1px solid rgba(116, 75, 55, .12); background: rgba(255,255,255,.72);
+  color: #6f5548; font-size: 11px; font-weight: 650;
+}
+.voice-chat-controls button:hover { background: #f4e9df; }
+.voice-chat-controls button.is-off { background: #efe3d8; color: #8d766b; }
+.voice-chat-card-row { align-items: flex-start; }
+.voice-chat-result-card {
+  width: min(78%, 390px); padding: 12px 14px; border-radius: 15px 15px 15px 5px;
+  background: #fff; border: 1px solid rgba(163, 58, 37, .13);
+  box-shadow: 0 7px 20px rgba(67, 43, 31, .07);
+}
+.voice-chat-result-card > b { display: block; margin-bottom: 8px; color: #8f3b28; font-size: 13px; }
+.voice-chat-result-line {
+  display: flex; justify-content: space-between; gap: 12px; padding: 5px 0;
+  border-top: 1px solid rgba(116, 75, 55, .07); font-size: 12px;
+}
+.voice-chat-result-line:first-of-type { border-top: 0; }
+.voice-chat-result-line span { color: var(--muted); }
+.voice-chat-result-line strong { color: var(--ink); font-weight: 650; text-align: right; }
+.voice-chat-retry {
+  margin-top: 8px; padding: 7px 12px; border: 1px solid rgba(163, 58, 37, .2);
+  border-radius: 9px; background: #fff8f3; color: #963c28; font-size: 12px; font-weight: 650;
+}
+.voice-chat-retry:hover { background: #f8e9df; }
+@media (max-width: 560px) {
+  .voice-chat-controls { padding: 0 16px 8px; }
+  .voice-chat-result-card { width: 82%; }
+}
