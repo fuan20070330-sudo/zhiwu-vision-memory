@@ -140,7 +140,8 @@ function saveManualDiet() {
 function renderProfile() {
   var p = DB.profile;
   var s = DB.settings;
-  var html = accountCardHTML();
+  var html = typeof uiModeCardHTML === 'function' ? uiModeCardHTML() : '';
+  html += accountCardHTML();
   if (typeof membershipCardHTML === 'function') html += membershipCardHTML();
   if (typeof familyCardHTML === 'function') html += familyCardHTML();
   html += '<div class="card"><h3>🧑‍⚕️ 健康档案</h3>';

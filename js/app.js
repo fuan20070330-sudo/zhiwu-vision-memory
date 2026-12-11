@@ -185,13 +185,14 @@ function currentView() {
 function render() {
   ensureMemoryData();
   var v = currentView();
+  var elder = document.documentElement.classList.contains('elder-mode');
   var map = {
     home: renderHome,
     items: renderItems,
-    memory: renderMemory,
+    memory: elder && typeof renderElderVoiceHome === 'function' ? renderElderVoiceHome : renderMemory,
     expiry: renderExpiry,
     diet: renderDiet,
-    profile: renderProfile
+    profile: elder && typeof renderElderProfile === 'function' ? renderElderProfile : renderProfile
   };
   (map[v] || renderHome)();
   $$('#mainnav .nav-item').forEach(function (b) {

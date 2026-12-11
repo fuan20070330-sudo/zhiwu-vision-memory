@@ -902,3 +902,143 @@ body.voice-chat-open { overflow: hidden; }
   .voice-chat-controls { padding: 0 16px 8px; }
   .voice-chat-result-card { width: 82%; }
 }
+
+/* =========================================================
+   老年版：大字体、语音优先、简化导航
+   ========================================================= */
+html.elder-mode { font-size: 20px; }
+html.elder-mode body {
+  font-size: 18px;
+  line-height: 1.65;
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  background: #f8f2e9;
+}
+html.elder-mode .topbar { padding: 16px 20px; background: rgba(248, 242, 233, .97); }
+html.elder-mode .topbar-inner { max-width: 980px; }
+html.elder-mode .brand { gap: 14px; }
+html.elder-mode .brand-logo { width: 50px; height: 50px; border-radius: 14px; font-size: 25px; }
+html.elder-mode .brand-text h1 { font-size: 25px; letter-spacing: .01em; }
+html.elder-mode .brand-text p { margin-top: 2px; font-size: 14px; }
+html.elder-mode .demo-chip { display: none; }
+html.elder-mode .view { max-width: 980px; padding: 22px 18px 50px; }
+html.elder-mode .card { padding: 24px; border-radius: 20px; }
+html.elder-mode .card > h3 { font-size: 22px; }
+html.elder-mode .muted { font-size: 15px; }
+html.elder-mode .btn,
+html.elder-mode button { touch-action: manipulation; }
+html.elder-mode .btn { min-height: 50px; padding: 10px 18px; border-radius: 14px; font-size: 17px; }
+html.elder-mode .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 16px; }
+html.elder-mode input,
+html.elder-mode select,
+html.elder-mode textarea { min-height: 48px; font-size: 17px; border-radius: 12px; }
+html.elder-mode .mainnav {
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  gap: 5px; background: rgba(255, 252, 247, .98);
+}
+html.elder-mode .nav-item { min-height: 68px; gap: 5px; border-radius: 14px; color: #75645a; }
+html.elder-mode .nav-item .nav-icon { width: 27px; height: 27px; font-size: 27px; }
+html.elder-mode .nav-item .nav-label { font-size: 14px; font-weight: 650; }
+html.elder-mode .nav-item.active { background: #f2dfd2; color: #8f301f; }
+html.elder-mode #mainnav [data-view="home"],
+html.elder-mode #mainnav [data-view="diet"] { display: none !important; }
+html.elder-mode #mainnav [data-view="memory"] { order: 1; }
+html.elder-mode #mainnav [data-view="items"] { order: 2; }
+html.elder-mode #mainnav [data-view="expiry"] { order: 3; }
+html.elder-mode #mainnav [data-view="profile"] { order: 4; }
+html.elder-mode .modal { border-radius: 22px; font-size: 17px; }
+html.elder-mode .modal-head h2 { font-size: 22px; }
+html.elder-mode .form-grid { gap: 16px; }
+html.elder-mode .field label { font-size: 16px; }
+
+/* 老年版语音主页 */
+.elder-voice-home { display: flex; flex-direction: column; gap: 22px; }
+.elder-voice-hero {
+  position: relative; overflow: hidden; padding: 32px 26px 28px;
+  border: 1px solid rgba(126, 77, 54, .14); border-radius: 26px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(172, 72, 45, .16), transparent 42%),
+    linear-gradient(180deg, #fffdf9 0%, #f8ece2 100%);
+  text-align: center; box-shadow: 0 14px 35px rgba(82, 52, 36, .09);
+}
+.elder-kicker { display: inline-block; padding: 6px 12px; border-radius: 999px; background: #f2dfd2; color: #943922; font-size: 14px; font-weight: 700; }
+.elder-voice-hero h2 { margin: 16px 0 8px; color: #352a24; font: 700 34px/1.25 "Songti SC", Georgia, serif; }
+.elder-voice-hero p { margin: 0; color: #75645a; font-size: 18px; }
+.elder-mic {
+  width: min(290px, 82vw); min-height: 150px; margin: 24px auto 18px;
+  display: flex; align-items: center; justify-content: center; gap: 18px;
+  border: 0; border-radius: 32px; background: #a33a25; color: #fff;
+  font-size: 27px; font-weight: 750; letter-spacing: .03em;
+  box-shadow: 0 18px 38px rgba(163, 58, 37, .26);
+}
+.elder-mic:hover { background: #8f301f; }
+.elder-mic:active { transform: scale(.985); }
+.elder-mic-icon { width: 45px; height: 45px; display: grid; place-items: center; }
+.elder-mic-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.elder-examples { max-width: 580px; margin: 0 auto; color: #765c4e; font-size: 15px; line-height: 1.7; }
+.elder-shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.elder-shortcuts button {
+  min-height: 118px; padding: 20px; border: 1px solid rgba(126, 77, 54, .14);
+  border-radius: 20px; background: #fffdf9; color: #43352d; text-align: left;
+  box-shadow: 0 8px 24px rgba(82, 52, 36, .06);
+}
+.elder-shortcuts button:hover { border-color: rgba(163, 58, 37, .34); }
+.elder-shortcuts b { display: block; margin-bottom: 7px; color: #8f301f; font-size: 23px; }
+.elder-shortcuts span { color: #75645a; font-size: 15px; }
+.elder-home-summary { padding: 18px 20px; border-radius: 17px; background: #fff; border: 1px solid rgba(126, 77, 54, .1); color: #655248; font-size: 17px; text-align: center; }
+.elder-home-summary b { color: #8f301f; font-size: 23px; }
+.elder-home-summary b.warn { color: #b54a2e; }
+
+/* 模式切换 */
+.ui-mode-card { background: linear-gradient(180deg, #fffdf9, #f8eee5); }
+.ui-mode-copy { margin: 6px 0 16px; color: #776259; font-size: 15px; line-height: 1.7; }
+.ui-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ui-mode-choice { min-height: 50px; border: 1px solid rgba(126, 77, 54, .18); border-radius: 14px; background: #fff; color: #655248; font-size: 17px; font-weight: 650; }
+.ui-mode-choice.active { border-color: #a33a25; background: #a33a25; color: #fff; box-shadow: 0 8px 20px rgba(163, 58, 37, .18); }
+.ui-mode-current { margin-top: 10px; color: #8a7468; font-size: 14px; text-align: right; }
+.elder-check { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
+.elder-check input { width: 24px; height: 24px; }
+.elder-settings-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+
+/* 老年版下强化语音对话可读性 */
+html.elder-mode .voice-chat-panel { width: min(680px, 100%); height: min(820px, calc(100dvh - 12px)); }
+html.elder-mode .voice-chat-head { padding: 20px 24px 12px; }
+html.elder-mode .voice-chat-brandmark { width: 44px; height: 44px; font-size: 21px; }
+html.elder-mode .voice-chat-identity b { font-size: 21px; }
+html.elder-mode .voice-chat-identity small { font-size: 14px; }
+html.elder-mode .voice-chat-close { width: 46px; height: 46px; font-size: 28px; }
+html.elder-mode .voice-chat-controls { padding: 0 24px 12px; }
+html.elder-mode .voice-chat-controls button { height: 42px; padding: 0 16px; font-size: 15px; }
+html.elder-mode #voiceChatRateBtn,
+html.elder-mode #voiceChatVoiceBtn { display: none; }
+html.elder-mode .voice-chat-messages { padding: 12px 24px 20px; gap: 17px; }
+html.elder-mode .voice-chat-bubble { max-width: 84%; padding: 14px 17px; font-size: 18px; line-height: 1.7; }
+html.elder-mode .voice-chat-avatar { width: 34px; height: 34px; font-size: 14px; }
+html.elder-mode .voice-chat-orb { width: 112px; height: 112px; }
+html.elder-mode .voice-chat-status { margin-top: 16px; font-size: 18px; }
+html.elder-mode .voice-chat-hint { font-size: 14px; }
+html.elder-mode .voice-chat-live-transcript { font-size: 16px; }
+html.elder-mode .voice-chat-compose { padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); }
+html.elder-mode .voice-chat-compose input { height: 54px; font-size: 17px; }
+html.elder-mode .voice-chat-compose button { height: 54px; min-width: 76px; font-size: 16px; }
+html.elder-mode .voice-chat-result-card { width: 84%; padding: 16px 18px; }
+html.elder-mode .voice-chat-result-card > b { font-size: 17px; }
+html.elder-mode .voice-chat-result-line { font-size: 16px; padding: 7px 0; }
+
+@media (max-width: 560px) {
+  html.elder-mode .view { padding: 16px 12px 42px; }
+  html.elder-mode .brand-text h1 { font-size: 21px; }
+  html.elder-mode .brand-text p { font-size: 12px; }
+  .elder-voice-hero { padding: 26px 16px 22px; border-radius: 22px; }
+  .elder-voice-hero h2 { font-size: 29px; }
+  .elder-voice-hero p { font-size: 16px; }
+  .elder-mic { width: 88%; min-height: 132px; font-size: 24px; }
+  .elder-shortcuts { grid-template-columns: 1fr; }
+  .elder-shortcuts button { min-height: 96px; }
+  html.elder-mode .voice-chat-bubble { font-size: 17px; }
+}
+
+/* 老年版功能入口进一步收敛 */
+html.elder-mode .chips { display: none; }
+html.elder-mode .item-action-row button[onclick*="toggleItemBatchMode"] { display: none; }
+html.elder-mode .reminder-toolbar button[onclick*="openCalendarReminderModal"],
+html.elder-mode .reminder-toolbar button[onclick*="toggleExpiryBatchMode"] { display: none; }
